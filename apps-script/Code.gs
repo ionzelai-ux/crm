@@ -1,4 +1,4 @@
-/*** CODEK CRM - Conector de sincronizacion en la nube (v20) ***/
+/*** CODEK CRM - Conector de sincronizacion en la nube (v21) ***/
 /*** v6 anade soporte de EQUIPO: entrenadores, asignaciones, partes. ***/
 /*** v7: los leads que el CRM envía con _borrado:true se eliminan de verdad. ***/
 /*** v8: BOLSA de leads. Jon marca leads con enBolsa; los entrenadores los cogen
@@ -35,6 +35,8 @@
     la clave de cada entrenador). Leer o guardar leads, partes, asignaciones y favoritos
     pide la CLAVE DE ADMIN (parámetro "clave"), que solo tiene el CRM de Jon. Aquí solo está
     su huella SHA-256 (ADMIN_HASH): la clave no aparece en el código ni en GitHub. ***/
+/*** v21: ENCUESTA con los tramos de antigüedad nuevos (el gimnasio lleva menos de un año):
+    menos3, 3a6, 6a9, 9a12. Se siguen aceptando los antiguos. ***/
 /*** Pega este codigo COMPLETO en Apps Script (sustituye lo anterior). ***/
 
 var TOKEN = 'codek-9fK2mP7qX4';   // PÚBLICO: está en las webs. No da acceso a los leads.
@@ -1698,7 +1700,7 @@ function guardarEncuesta_(d){
 
   var fecha = new Date();
   var turno = encOpcion_(d.turno, ['manana','tarde','ambos']);
-  var antig = encOpcion_(d.antiguedad, ['menos6','6a12','mas12']);
+  var antig = encOpcion_(d.antiguedad, ['menos3','3a6','6a9','9a12','menos6','6a12','mas12']);
   var gen = d.general || {};
   var filaG = [fecha, ronda, id, turno, antig, encNota_(d.nps,0,10), encTxt_(d.cambiaria)];
   ENC_GENERAL.forEach(function(k){
