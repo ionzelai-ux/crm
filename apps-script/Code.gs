@@ -1,4 +1,4 @@
-/*** CODEK CRM - Conector de sincronizacion en la nube (v21) ***/
+/*** CODEK CRM - Conector de sincronizacion en la nube (v23) ***/
 /*** v6 anade soporte de EQUIPO: entrenadores, asignaciones, partes. ***/
 /*** v7: los leads que el CRM envía con _borrado:true se eliminan de verdad. ***/
 /*** v8: BOLSA de leads. Jon marca leads con enBolsa; los entrenadores los cogen
@@ -37,6 +37,14 @@
     su huella SHA-256 (ADMIN_HASH): la clave no aparece en el código ni en GitHub. ***/
 /*** v21: ENCUESTA con los tramos de antigüedad nuevos (el gimnasio lleva menos de un año):
     menos3, 3a6, 6a9, 9a12. Se siguen aceptando los antiguos. ***/
+/*** v22: ENCUESTA, preguntas de cada entrenador más suaves: nota de enfoque/concentración,
+    "está pendiente" y "se acerca a corregirte" (siempre…pocas veces), exigencia (cuánto exige y
+    cuánto le gustaría) y "qué te gustaría que hiciera más" (varias). Fuera móvil/distraído.
+    borrarPruebasEncuesta() quita las respuestas de la ronda 0000-prueba y pone la cabecera nueva. ***/
+/*** v23: ENCUESTA, cada dato va a su columna según la cabecera de la hoja (las columnas nuevas se
+    añaden al final y las antiguas se quedan), se siguen aceptando las respuestas con las preguntas
+    antiguas (movil, distraido, corregido) y la ronda se guarda como texto ("2026-12" se convertía
+    en fecha); las que ya eran fecha se leen como "2026-12". ***/
 /*** Pega este codigo COMPLETO en Apps Script (sustituye lo anterior). ***/
 
 var TOKEN = 'codek-9fK2mP7qX4';   // PÚBLICO: está en las webs. No da acceso a los leads.
@@ -1628,8 +1636,15 @@ function writePlantillas(plnt){
 // ============================================================
 // Las claves tienen que coincidir con las de encuesta.codektraining.es (index.html).
 var ENC_GENERAL = ['instalaciones','material','limpieza','metodologia','horarios','gestion'];
-var ENC_NOTAS   = ['energia','explica','corrige','atento','ambiente','adapta'];
-var ENC_FREC    = ['movil','distraido','corregido'];
+var ENC_NOTAS   = ['enfoque','energia','explica','corrige','atento','ambiente','adapta'];
+var ENC_FRECUENCIA = ['siempre','casisiempre','aveces','pocasveces'];
+// [clave que manda la página, opciones válidas]; la clave es también el nombre de la columna.
+var ENC_FREC    = [['pendiente', ENC_FRECUENCIA], ['seacerca', ENC_FRECUENCIA],
+                   ['exige', ['muypoco','poco','bastante','mucho']], ['exigir', ['menos','igual','mas']]];
+var ENC_MAS     = ['corregir','energia','explicar','pendiente','adaptar','variedad','nada'];
+// Preguntas de la primera versión: se siguen guardando si llegan (alguien con la página antigua abierta).
+var ENC_FREC_V1 = [['movil', ['nunca','algunavez','amenudo']], ['distraido', ['nunca','algunavez','amenudo']],
+                   ['corregido', ['nunca','algunavez','amenudo']]];
 var ENC_HOJA_G  = 'Encuesta';
 var ENC_HOJA_E  = 'Encuesta entrenadores';
 
@@ -1655,8 +1670,8 @@ function cabeceraEncuesta_(nombre){
   }
   var e = ['fecha','ronda','id_respuesta','turno','antiguedad','id_entrenador','entrenador','ha_entrenado'];
   ENC_NOTAS.forEach(function(k){ e.push(k); });
-  ENC_FREC.forEach(function(k){ e.push(k); });
-  e.push('valora','mejoraria');
+  ENC_FREC.forEach(function(f){ e.push(f[0]); });
+  e.push('quiere_mas','valora','mejoraria');
   return e;
 }
 
@@ -1666,12 +1681,49 @@ function hojaEncuesta_(nombre){
   if(!s){
     try{ s = libro.insertSheet(nombre); }catch(e){ s = libro.getSheetByName(nombre); }
   }
-  if(s.getLastRow() === 0){
+  if(s.getLastRow() <= 1){
+    // Hoja vacía o solo con la cabecera: se (re)escribe la cabecera de esta versión.
     var cab = cabeceraEncuesta_(nombre);
+    if(s.getLastColumn() > cab.length) s.getRange(1, cab.length+1, 1, s.getLastColumn()-cab.length).clearContent();
     s.getRange(1,1,1,cab.length).setValues([cab]).setFontWeight('bold');
     s.setFrozenRows(1);
   }
   return s;
+}
+
+// Escribe objetos {columna: valor} debajo de lo que haya, cada valor en la columna de su nombre.
+// Las columnas que no existan se añaden al final de la cabecera (las antiguas no se tocan).
+function escribirFilasEncuesta_(s, objs){
+  if(!objs.length) return;
+  var nc = s.getLastColumn();
+  var cab = nc ? s.getRange(1,1,1,nc).getValues()[0].map(String) : [];
+  while(cab.length && !cab[cab.length-1]) cab.pop();
+  var antes = cab.length;
+  objs.forEach(function(o){ Object.keys(o).forEach(function(k){ if(cab.indexOf(k) < 0) cab.push(k); }); });
+  if(cab.length !== antes || s.getLastRow() === 0){
+    s.getRange(1,1,1,cab.length).setValues([cab]).setFontWeight('bold');
+    s.setFrozenRows(1);
+  }
+  var filas = objs.map(function(o){ return cab.map(function(k){ return o.hasOwnProperty(k) ? o[k] : ''; }); });
+  s.getRange(Math.max(2, s.getLastRow()+1), 1, filas.length, cab.length).setValues(filas);
+}
+
+// "2026-12" que la hoja convirtió en fecha -> "2026-12"
+function rondaTxt_(v){
+  return (v instanceof Date) ? Utilities.formatDate(v, Session.getScriptTimeZone(), 'yyyy-MM') : String(v == null ? '' : v).replace(/^'/, '');
+}
+
+// Ejecútala desde el editor para quitar las respuestas de prueba (ronda 0000-prueba).
+function borrarPruebasEncuesta(){
+  [ENC_HOJA_G, ENC_HOJA_E].forEach(function(nombre){
+    var s = libro_().getSheetByName(nombre);
+    if(!s) return;
+    for(var r = s.getLastRow(); r >= 2; r--){
+      if(rondaTxt_(s.getRange(r, 2).getValue()) === '0000-prueba') s.deleteRow(r);
+    }
+    hojaEncuesta_(nombre);
+    Logger.log(nombre + ': quedan ' + Math.max(0, s.getLastRow()-1) + ' respuestas');
+  });
 }
 
 // Texto libre: recortado y sin que la hoja lo tome como fórmula.
@@ -1694,32 +1746,41 @@ function guardarEncuesta_(d){
 
   // Si el móvil reintenta el envío, no se duplica.
   if(sg.getLastRow() > 1){
-    var ids = sg.getRange(2,3,sg.getLastRow()-1,1).getValues();
-    for(var i=0;i<ids.length;i++){ if(String(ids[i][0]) === id) return {ok:true, repetida:true}; }
+    var cabG = sg.getRange(1,1,1,sg.getLastColumn()).getValues()[0].map(String);
+    var colId = cabG.indexOf('id_respuesta') + 1;
+    if(colId > 0){
+      var ids = sg.getRange(2,colId,sg.getLastRow()-1,1).getValues();
+      for(var i=0;i<ids.length;i++){ if(String(ids[i][0]) === id) return {ok:true, repetida:true}; }
+    }
   }
 
   var fecha = new Date();
+  var rondaCelda = "'" + ronda;   // con apóstrofo la hoja no lo convierte en fecha
   var turno = encOpcion_(d.turno, ['manana','tarde','ambos']);
   var antig = encOpcion_(d.antiguedad, ['menos3','3a6','6a9','9a12','menos6','6a12','mas12']);
   var gen = d.general || {};
-  var filaG = [fecha, ronda, id, turno, antig, encNota_(d.nps,0,10), encTxt_(d.cambiaria)];
+  var og = {fecha:fecha, ronda:rondaCelda, id_respuesta:id, turno:turno, antiguedad:antig,
+            recomendaria_0_10:encNota_(d.nps,0,10), cambiaria:encTxt_(d.cambiaria)};
   ENC_GENERAL.forEach(function(k){
     var g = gen[k] || {};
-    filaG.push(encNota_(g.nota,1,5), encTxt_(g.comentario));
+    og[k] = encNota_(g.nota,1,5); og[k + '_comentario'] = encTxt_(g.comentario);
   });
-  sg.appendRow(filaG);
+  escribirFilasEncuesta_(sg, [og]);
 
   var filasE = [];
   (d.entrenadores || []).slice(0, 30).forEach(function(t){
-    var fila = [fecha, ronda, id, turno, antig, encTxt_(t.id,20), encTxt_(t.nombre,60),
-                encOpcion_(t.frecuencia, ['amenudo','algunavez','nunca'])];
+    var o = {fecha:fecha, ronda:rondaCelda, id_respuesta:id, turno:turno, antiguedad:antig,
+             id_entrenador:encTxt_(t.id,20), entrenador:encTxt_(t.nombre,60),
+             ha_entrenado:encOpcion_(t.frecuencia, ['amenudo','algunavez','nunca'])};
     var notas = t.notas || {}, frec = t.frec || {};
-    ENC_NOTAS.forEach(function(k){ fila.push(encNota_(notas[k],1,5)); });
-    ENC_FREC.forEach(function(k){ fila.push(encOpcion_(frec[k], ['nunca','algunavez','amenudo'])); });
-    fila.push(encTxt_(t.valora), encTxt_(t.mejoraria));
-    filasE.push(fila);
+    ENC_NOTAS.forEach(function(k){ o[k] = encNota_(notas[k],1,5); });
+    ENC_FREC.forEach(function(f){ o[f[0]] = encOpcion_(frec[f[0]], f[1]); });
+    ENC_FREC_V1.forEach(function(f){ if(frec[f[0]]) o[f[0]] = encOpcion_(frec[f[0]], f[1]); });
+    o.quiere_mas = (Array.isArray(t.mas) ? t.mas : []).filter(function(m){ return ENC_MAS.indexOf(String(m)) >= 0; }).join(',');
+    o.valora = encTxt_(t.valora); o.mejoraria = encTxt_(t.mejoraria);
+    filasE.push(o);
   });
-  if(filasE.length) se.getRange(se.getLastRow()+1, 1, filasE.length, filasE[0].length).setValues(filasE);
+  escribirFilasEncuesta_(se, filasE);
   return {ok:true};
 }
 
@@ -1734,7 +1795,9 @@ function resultadosEncuesta_(clave, ronda){
       var o = {};
       for(var j=0;j<cab.length;j++){
         var x = v[i][j];
-        o[cab[j]] = (x instanceof Date) ? Utilities.formatDate(x, Session.getScriptTimeZone(), 'yyyy-MM-dd') : x;
+        if(!cab[j]) continue;
+        o[cab[j]] = cab[j] === 'ronda' ? rondaTxt_(x)
+                  : (x instanceof Date) ? Utilities.formatDate(x, Session.getScriptTimeZone(), 'yyyy-MM-dd') : x;
       }
       if(ronda && String(o.ronda) !== String(ronda)) continue;
       delete o.id_respuesta;
@@ -1746,7 +1809,7 @@ function resultadosEncuesta_(clave, ronda){
   var rondas = {};
   var sg = libro_().getSheetByName(ENC_HOJA_G);
   if(sg && sg.getLastRow() > 1){
-    sg.getRange(2,2,sg.getLastRow()-1,1).getValues().forEach(function(r){ if(r[0]) rondas[String(r[0])] = 1; });
+    sg.getRange(2,2,sg.getLastRow()-1,1).getValues().forEach(function(r){ if(r[0]) rondas[rondaTxt_(r[0])] = 1; });
   }
   return {ok:true, rondas:Object.keys(rondas).sort(), general:leer(ENC_HOJA_G), entrenadores:leer(ENC_HOJA_E)};
 }
