@@ -1,4 +1,4 @@
-/*** CODEK CRM - Conector de sincronizacion en la nube (v24) ***/
+/*** CODEK CRM - Conector de sincronizacion en la nube (v25) ***/
 /*** v6 anade soporte de EQUIPO: entrenadores, asignaciones, partes. ***/
 /*** v7: los leads que el CRM envía con _borrado:true se eliminan de verdad. ***/
 /*** v8: BOLSA de leads. Jon marca leads con enBolsa; los entrenadores los cogen
@@ -47,6 +47,7 @@
     en fecha); las que ya eran fecha se leen como "2026-12". ***/
 /*** v24: ENCUESTA, comentario opcional en cada nota del 1 al 5 de los entrenadores (columnas
     <nota>_comentario) y un comentario adicional al final de cada entrenador (columna adicional). ***/
+/*** v25: ENCUESTA, comentario libre al final de la parte del gimnasio (columna gimnasio_comentario). ***/
 /*** Pega este codigo COMPLETO en Apps Script (sustituye lo anterior). ***/
 
 var TOKEN = 'codek-9fK2mP7qX4';   // PÚBLICO: está en las webs. No da acceso a los leads.
@@ -1762,7 +1763,8 @@ function guardarEncuesta_(d){
   var antig = encOpcion_(d.antiguedad, ['menos3','3a6','6a9','9a12','menos6','6a12','mas12']);
   var gen = d.general || {};
   var og = {fecha:fecha, ronda:rondaCelda, id_respuesta:id, turno:turno, antiguedad:antig,
-            recomendaria_0_10:encNota_(d.nps,0,10), cambiaria:encTxt_(d.cambiaria)};
+            recomendaria_0_10:encNota_(d.nps,0,10), cambiaria:encTxt_(d.cambiaria),
+            gimnasio_comentario:encTxt_(d.gimnasio_comentario)};
   ENC_GENERAL.forEach(function(k){
     var g = gen[k] || {};
     og[k] = encNota_(g.nota,1,5); og[k + '_comentario'] = encTxt_(g.comentario);
