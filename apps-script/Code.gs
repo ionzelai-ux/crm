@@ -1,4 +1,4 @@
-/*** CODEK CRM - Conector de sincronizacion en la nube (v23) ***/
+/*** CODEK CRM - Conector de sincronizacion en la nube (v24) ***/
 /*** v6 anade soporte de EQUIPO: entrenadores, asignaciones, partes. ***/
 /*** v7: los leads que el CRM envía con _borrado:true se eliminan de verdad. ***/
 /*** v8: BOLSA de leads. Jon marca leads con enBolsa; los entrenadores los cogen
@@ -45,6 +45,8 @@
     añaden al final y las antiguas se quedan), se siguen aceptando las respuestas con las preguntas
     antiguas (movil, distraido, corregido) y la ronda se guarda como texto ("2026-12" se convertía
     en fecha); las que ya eran fecha se leen como "2026-12". ***/
+/*** v24: ENCUESTA, comentario opcional en cada nota del 1 al 5 de los entrenadores (columnas
+    <nota>_comentario) y un comentario adicional al final de cada entrenador (columna adicional). ***/
 /*** Pega este codigo COMPLETO en Apps Script (sustituye lo anterior). ***/
 
 var TOKEN = 'codek-9fK2mP7qX4';   // PÚBLICO: está en las webs. No da acceso a los leads.
@@ -1774,10 +1776,12 @@ function guardarEncuesta_(d){
              ha_entrenado:encOpcion_(t.frecuencia, ['amenudo','algunavez','nunca'])};
     var notas = t.notas || {}, frec = t.frec || {};
     ENC_NOTAS.forEach(function(k){ o[k] = encNota_(notas[k],1,5); });
+    var com = t.comentarios || {};
+    ENC_NOTAS.forEach(function(k){ o[k + '_comentario'] = encTxt_(com[k]); });
     ENC_FREC.forEach(function(f){ o[f[0]] = encOpcion_(frec[f[0]], f[1]); });
     ENC_FREC_V1.forEach(function(f){ if(frec[f[0]]) o[f[0]] = encOpcion_(frec[f[0]], f[1]); });
     o.quiere_mas = (Array.isArray(t.mas) ? t.mas : []).filter(function(m){ return ENC_MAS.indexOf(String(m)) >= 0; }).join(',');
-    o.valora = encTxt_(t.valora); o.mejoraria = encTxt_(t.mejoraria);
+    o.valora = encTxt_(t.valora); o.mejoraria = encTxt_(t.mejoraria); o.adicional = encTxt_(t.adicional);
     filasE.push(o);
   });
   escribirFilasEncuesta_(se, filasE);
