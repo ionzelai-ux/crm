@@ -1,4 +1,4 @@
-/*** CODEK CRM - Conector de sincronizacion en la nube (v25) ***/
+/*** CODEK CRM - Conector de sincronizacion en la nube (v26) ***/
 /*** v6 anade soporte de EQUIPO: entrenadores, asignaciones, partes. ***/
 /*** v7: los leads que el CRM envía con _borrado:true se eliminan de verdad. ***/
 /*** v8: BOLSA de leads. Jon marca leads con enBolsa; los entrenadores los cogen
@@ -48,6 +48,12 @@
 /*** v24: ENCUESTA, comentario opcional en cada nota del 1 al 5 de los entrenadores (columnas
     <nota>_comentario) y un comentario adicional al final de cada entrenador (columna adicional). ***/
 /*** v25: ENCUESTA, comentario libre al final de la parte del gimnasio (columna gimnasio_comentario). ***/
+/*** v26: ENCUESTA con ENLACE PERSONAL de un solo uso (encuesta.codektraining.es/?c=CODIGO). Los códigos
+    están en la pestaña "Encuesta envíos" (la rellena y envía el script de correos de codek@).
+    Al guardar una respuesta con código se marca "contestado" en esa pestaña; el código NO se guarda
+    con las respuestas (siguen siendo anónimas). action=encuesta_codigo (GET) dice si un código vale.
+    activarCodigosEncuesta() hace obligatorio el código (sin él ya no se puede contestar).
+    Los códigos que empiezan por PRUEBA guardan en la ronda 0000-prueba. ***/
 /*** Pega este codigo COMPLETO en Apps Script (sustituye lo anterior). ***/
 
 var TOKEN = 'codek-9fK2mP7qX4';   // PÚBLICO: está en las webs. No da acceso a los leads.
@@ -57,7 +63,7 @@ var ADMIN_HASH = '23fac5ca879848e803a7ff0625574f93cef6da2cafed214a302bd489afcdb4
 
 // Lo que se puede pedir solo con el TOKEN público (el resto exige la clave de admin).
 var PUBLICO_GET = {
-  huecos:1, lead:1, respuesta:1, reservar:1, visita:1, encuesta_resultados:1, entrenadores:1,
+  huecos:1, lead:1, respuesta:1, reservar:1, visita:1, encuesta_resultados:1, encuesta_codigo:1, entrenadores:1,
   // App del equipo: cada una comprueba además la clave del entrenador.
   login_team:1, mis_leads:1, detalle_lead:1, enviar_parte:1, descartar_asignacion:1,
   descartar_todas:1, reagendar_asignacion:1, informe_entrenador:1, bolsa:1,
@@ -230,6 +236,9 @@ function doGet(e){
     // ----- ENCUESTA -----
     else if(p.action === 'encuesta_resultados'){
       out = resultadosEncuesta_(p.clave, p.ronda);
+    }
+    else if(p.action === 'encuesta_codigo'){
+      out = estadoCodigoEncuesta_(p.c);
     }
     // ----- DEFAULT (todos los leads): solo con la clave de admin -----
     else if(!admin){
@@ -1650,6 +1659,63 @@ var ENC_FREC_V1 = [['movil', ['nunca','algunavez','amenudo']], ['distraido', ['n
                    ['corregido', ['nunca','algunavez','amenudo']]];
 var ENC_HOJA_G  = 'Encuesta';
 var ENC_HOJA_E  = 'Encuesta entrenadores';
+var ENC_HOJA_C  = 'Encuesta envíos';   // v26: nombre, email, codigo, enviado, recordatorio, contestado
+
+// ---- v26: enlaces personales de un solo uso ----
+function encCodigoLimpio_(c){ return String(c == null ? '' : c).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20); }
+function encCodigosObligatorios_(){ return PropertiesService.getScriptProperties().getProperty('ENCUESTA_CON_CODIGO') === 'si'; }
+
+// Ejecútala desde el editor cuando se hayan mandado los correos: sin código ya no se puede contestar.
+function activarCodigosEncuesta(){
+  PropertiesService.getScriptProperties().setProperty('ENCUESTA_CON_CODIGO', 'si');
+  Logger.log('Encuesta: ahora solo se puede contestar con el enlace personal.');
+}
+function desactivarCodigosEncuesta(){
+  PropertiesService.getScriptProperties().deleteProperty('ENCUESTA_CON_CODIGO');
+  Logger.log('Encuesta: se puede contestar también sin código (enlace general).');
+}
+
+// Busca un código en "Encuesta envíos". null si no está.
+function buscarCodigoEncuesta_(c){
+  c = encCodigoLimpio_(c);
+  if(!c) return null;
+  var s = libro_().getSheetByName(ENC_HOJA_C);
+  if(!s || s.getLastRow() < 2) return null;
+  var v = s.getDataRange().getValues(), cab = v[0].map(String);
+  var ic = cab.indexOf('codigo'), ik = cab.indexOf('contestado');
+  if(ic < 0 || ik < 0) return null;
+  for(var i = 1; i < v.length; i++){
+    if(encCodigoLimpio_(v[i][ic]) === c){
+      return {s:s, fila:i+1, col:ik+1, usado:String(v[i][ik]).trim() !== '', prueba:c.indexOf('PRUEBA') === 0};
+    }
+  }
+  return null;
+}
+
+// Para la página: al abrirla comprueba si su enlace vale.
+function estadoCodigoEncuesta_(c){
+  var req = encCodigosObligatorios_();
+  if(!encCodigoLimpio_(c)) return {ok:true, requerido:req, estado:'sin_codigo'};
+  var r = buscarCodigoEncuesta_(c);
+  return {ok:true, requerido:req, estado: !r ? 'no_existe' : (r.usado ? 'usado' : 'valido')};
+}
+
+// Cuántos correos se han mandado y cuántos han contestado (sin los de prueba).
+function participacionEncuesta_(){
+  var s = libro_().getSheetByName(ENC_HOJA_C);
+  if(!s || s.getLastRow() < 2) return null;
+  var v = s.getDataRange().getValues(), cab = v[0].map(String);
+  var ic = cab.indexOf('codigo'), ie = cab.indexOf('enviado'), ik = cab.indexOf('contestado');
+  if(ic < 0 || ie < 0 || ik < 0) return null;
+  var n = {enviados:0, contestados:0};
+  for(var i = 1; i < v.length; i++){
+    var c = encCodigoLimpio_(v[i][ic]);
+    if(!c || c.indexOf('PRUEBA') === 0) continue;
+    if(String(v[i][ie]).trim() !== '') n.enviados++;
+    if(String(v[i][ik]).trim() !== '') n.contestados++;
+  }
+  return n;
+}
 
 // Ejecútala una vez desde el editor: crea las pestañas y la clave de la página de resultados.
 // La clave sale en Ver → Registros (o en el "Registro de ejecución").
@@ -1727,6 +1793,17 @@ function borrarPruebasEncuesta(){
     hojaEncuesta_(nombre);
     Logger.log(nombre + ': quedan ' + Math.max(0, s.getLastRow()-1) + ' respuestas');
   });
+  // Los códigos de prueba vuelven a valer.
+  var sc = libro_().getSheetByName(ENC_HOJA_C);
+  if(sc && sc.getLastRow() > 1){
+    var v = sc.getDataRange().getValues(), cab = v[0].map(String);
+    var ic = cab.indexOf('codigo'), ik = cab.indexOf('contestado');
+    if(ic >= 0 && ik >= 0){
+      for(var i = 1; i < v.length; i++){
+        if(encCodigoLimpio_(v[i][ic]).indexOf('PRUEBA') === 0 && v[i][ik] !== '') sc.getRange(i+1, ik+1).setValue('');
+      }
+    }
+  }
 }
 
 // Texto libre: recortado y sin que la hoja lo tome como fórmula.
@@ -1755,6 +1832,17 @@ function guardarEncuesta_(d){
       var ids = sg.getRange(2,colId,sg.getLastRow()-1,1).getValues();
       for(var i=0;i<ids.length;i++){ if(String(ids[i][0]) === id) return {ok:true, repetida:true}; }
     }
+  }
+
+  // v26: enlace personal de un solo uso. El código no se guarda con las respuestas.
+  var cod = null;
+  if(encCodigoLimpio_(d.codigo)){
+    cod = buscarCodigoEncuesta_(d.codigo);
+    if(!cod) return {ok:false, error:'codigo_no_existe'};
+    if(cod.usado) return {ok:false, error:'codigo_usado'};
+    if(cod.prueba) ronda = '0000-prueba';
+  } else if(encCodigosObligatorios_()){
+    return {ok:false, error:'sin_codigo'};
   }
 
   var fecha = new Date();
@@ -1787,6 +1875,7 @@ function guardarEncuesta_(d){
     filasE.push(o);
   });
   escribirFilasEncuesta_(se, filasE);
+  if(cod) cod.s.getRange(cod.fila, cod.col).setValue('sí');   // sin fecha: no se puede emparejar con la respuesta
   return {ok:true};
 }
 
@@ -1817,7 +1906,8 @@ function resultadosEncuesta_(clave, ronda){
   if(sg && sg.getLastRow() > 1){
     sg.getRange(2,2,sg.getLastRow()-1,1).getValues().forEach(function(r){ if(r[0]) rondas[rondaTxt_(r[0])] = 1; });
   }
-  return {ok:true, rondas:Object.keys(rondas).sort(), general:leer(ENC_HOJA_G), entrenadores:leer(ENC_HOJA_E)};
+  return {ok:true, rondas:Object.keys(rondas).sort(), general:leer(ENC_HOJA_G), entrenadores:leer(ENC_HOJA_E),
+          envios:participacionEncuesta_()};
 }
 
 // ============================================================
