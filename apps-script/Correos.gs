@@ -31,14 +31,14 @@ var LOGO     = 'https://encuesta.codektraining.es/media/logo.png';
 // ============================================================
 //   ENCUESTA
 // ============================================================
-function enviarEncuesta(){ enviarLoteEncuesta_('inicial'); }
-function recordatorioEncuesta(){ enviarLoteEncuesta_('recordatorio'); }
-function enviarPruebaEncuesta(){ pruebaEncuesta_('inicial'); }
-function enviarPruebaRecordatorio(){ pruebaEncuesta_('recordatorio'); }
-
+// La primera función es la que el editor deja elegida al abrir: que sea una que no manda nada.
 function verCuotaCorreos(){
   Logger.log('Correos que se pueden mandar todavía hoy: ' + MailApp.getRemainingDailyQuota());
 }
+function enviarPruebaEncuesta(){ pruebaEncuesta_('inicial'); }
+function enviarPruebaRecordatorio(){ pruebaEncuesta_('recordatorio'); }
+function enviarEncuesta(){ enviarLoteEncuesta_('inicial'); }          // OJO: manda a TODOS
+function recordatorioEncuesta(){ enviarLoteEncuesta_('recordatorio'); }
 
 function correoEncuesta_(nombre, codigo, tipo){
   var n = primerNombre_(nombre), url = ENC_URL + encodeURIComponent(codigo);
