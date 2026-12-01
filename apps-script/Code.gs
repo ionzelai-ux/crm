@@ -238,7 +238,7 @@ function doGet(e){
       out = resultadosEncuesta_(p.clave, p.ronda);
     }
     else if(p.action === 'encuesta_codigo'){
-      out = estadoCodigoEncuesta_(p.c);
+      out = estadoCodigoEncuesta_(p.codigo);   // ojo: Google rechaza un parámetro llamado "c"
     }
     // ----- DEFAULT (todos los leads): solo con la clave de admin -----
     else if(!admin){
