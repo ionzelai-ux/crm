@@ -407,6 +407,13 @@ tr:hover td{background:#f9f9f9}
 .eq-head .btn-ghost{font-size:12px}
 .eq-empty{padding:50px 20px;text-align:center;color:#888;background:#fafafa;border:1px dashed #e0e0e0;border-radius:8px}
 .eq-empty b{color:#444;display:block;margin-bottom:6px;font-size:14px}
+.parte-card.es-corr{border-color:#B45309!important;box-shadow:0 0 0 2px #FDE7C8}
+.parte-corr{background:#FFF6E8;border:1px solid #F3C27E;border-radius:8px;padding:8px 10px;margin:6px 0 8px;font-size:12.5px;color:#5a3a06;line-height:1.45}
+.parte-corr b{display:block;font-size:12px;color:#9A4A06;margin-bottom:3px}
+.parte-corr-antes{color:#8a7350;text-decoration:line-through}
+.parte-corr-ahora{font-weight:700}
+.parte-corr-ayuda{font-size:11.5px;color:#8a6a30;margin-top:4px}
+.parte-editado{font-size:11.5px;color:#9A4A06;font-weight:700;margin:4px 0}
 .parte-card{background:#fff;border:1px solid #e8e8e8;border-radius:10px;padding:14px;margin-bottom:11px;box-shadow:0 1px 3px rgba(0,0,0,0.04)}
 .parte-card.sel{border-color:#1B7A3D;background:#F4FBF6;box-shadow:0 0 0 1px #1B7A3D}
 .parte-card.err{border-color:#A32D2D;background:#FDF3F3}
@@ -3098,8 +3105,19 @@ function aprobarSeleccionados(){
   })(0);
 }
 
+// Resumen corto de lo que proponía un parte (para enseñar "antes" en las correcciones)
+function _resumenParte(O){
+  if(!O) return '';
+  var res = {cogio:'Cogió',no_cogio:'No cogió',buzon:'Buzón',apagado:'Apagado',ocupado:'Apagado'}[O.resultado]||O.resultado||'';
+  var t = [res];
+  if(O.propuesta_estado) t.push('→ '+O.propuesta_estado);
+  if(O.propuesta_prox_fecha) t.push((O.propuesta_prox_tipo==='mensaje'?'💬 mensaje el ':'📞 llamar el ')+fmtDate(O.propuesta_prox_fecha));
+  else t.push('sin próximo contacto');
+  if(O.propuesta_visita_fecha) t.push('🏠 visita '+fmtDate(O.propuesta_visita_fecha));
+  return t.join(' · ')+(O.nota_entrenador?' — "'+O.nota_entrenador+'"':'');
+}
 function _renderParte(P){
-  var resLabel = {cogio:'📞 Cogió',no_cogio:'❌ No cogió',buzon:'📭 Buzón',ocupado:'🔇 Comunicaba'}[P.resultado]||P.resultado;
+  var resLabel = {cogio:'📞 Cogió',no_cogio:'❌ No cogió',buzon:'📭 Buzón',ocupado:'🔇 Comunicaba',apagado:'📴 Apagado'}[P.resultado]||P.resultado;
   var resCls = P.resultado==='cogio'?'cogio':'nocogio';
 
   var tags = '<span class="parte-tag '+resCls+'">'+resLabel+'</span>';
@@ -3119,8 +3137,19 @@ function _renderParte(P){
   var waH = '';
   if(P.sugerir_wa && P.texto_wa) waH = '<div class="parte-wa"><b>💬 Sugiere mandarle este WhatsApp</b>'+_escHtml(P.texto_wa)+'</div>';
 
+  // Corrección de un parte que ya aprobaste / parte cambiado por el entrenador antes de aprobarlo
+  var corrH = '';
+  if(P.corrige_a){
+    corrH = '<div class="parte-corr"><b>✏️ CORRECCIÓN de un parte que ya aprobaste</b>'
+      +(P.original?'<div class="parte-corr-antes">Antes ('+_escHtml(String(P.original.creadoEn||'').slice(0,10))+'): '+_escHtml(_resumenParte(P.original))+'</div>':'')
+      +'<div class="parte-corr-ahora">Ahora: '+_escHtml(_resumenParte(P))+'</div>'
+      +'<div class="parte-corr-ayuda">Al aprobarla se cambia la ficha: estado y próximo contacto pasan a ser los de ahora'+(P.propuesta_prox_fecha||(P.sugerir_wa&&P.texto_wa)?'':' (no pone próximo contacto: se quita el que tenga)')+'. No cuenta como llamada nueva.</div></div>';
+  } else if(P.editadoEn){
+    corrH = '<div class="parte-editado">✏️ El entrenador lo cambió el '+_escHtml(P.editadoEn)+'</div>';
+  }
+
   var card = document.createElement('div');
-  card.className='parte-card'+(EQ_SEL.has(P.id_parte)?' sel':'');
+  card.className='parte-card'+(EQ_SEL.has(P.id_parte)?' sel':'')+(P.corrige_a?' es-corr':'');
   card.setAttribute('data-parte', P.id_parte);
   card.innerHTML =
     '<label class="parte-sel"><input type="checkbox" class="parte-chk" '+(EQ_SEL.has(P.id_parte)?'checked ':'')+'onchange="eqSel(\''+P.id_parte+'\',this.checked)"> Seleccionar</label>'+
@@ -3128,6 +3157,7 @@ function _renderParte(P){
       '<div class="parte-quien">De <b>'+_escHtml(P.entrenador_nombre)+'</b> · '+P.creadoEn+'</div>'+
     '</div>'+
     '<div class="parte-lead">'+_escHtml(P.lead_nombre)+(P.lead_tel?' · <span style="font-size:12px;color:#888;font-weight:400">'+_escHtml(P.lead_tel)+'</span>':'')+'</div>'+
+    corrH +
     '<div class="parte-tags">'+tags+'</div>'+
     notaH + propH + waH +
     '<div class="parte-acciones">'+
@@ -3145,7 +3175,9 @@ function aprobarParte(idParte){
   if(TEAM_APROBANDO[idParte]) return; // ya en curso
   var P = TEAM_PARTES.find(function(x){return x.id_parte===idParte;});
   if(!P) return;
-  if(!confirm('Aprobar el parte de '+P.entrenador_nombre+' sobre '+P.lead_nombre+'? Se aplicarán los cambios al lead.')) return;
+  if(!confirm(P.corrige_a
+      ? '¿Aprobar la CORRECCIÓN de '+P.entrenador_nombre+' sobre '+P.lead_nombre+'?\n\nAhora: '+_resumenParte(P)+'\n\nSe cambia la ficha del lead'+(P.propuesta_prox_fecha||(P.sugerir_wa&&P.texto_wa)?'.':' y se quita el próximo contacto que tenga.')
+      : 'Aprobar el parte de '+P.entrenador_nombre+' sobre '+P.lead_nombre+'? Se aplicarán los cambios al lead.')) return;
   TEAM_APROBANDO[idParte] = true;
   // Deshabilitar todos los botones de esa tarjeta
   var btns = document.querySelectorAll('button[onclick*="'+idParte+'"]');
