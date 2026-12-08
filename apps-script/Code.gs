@@ -1,4 +1,4 @@
-/*** CODEK CRM - Conector de sincronizacion en la nube (v26) ***/
+/*** CODEK CRM - Conector de sincronizacion en la nube (v30) ***/
 /*** v6 anade soporte de EQUIPO: entrenadores, asignaciones, partes. ***/
 /*** v7: los leads que el CRM envía con _borrado:true se eliminan de verdad. ***/
 /*** v8: BOLSA de leads. Jon marca leads con enBolsa; los entrenadores los cogen
@@ -54,6 +54,27 @@
     con las respuestas (siguen siendo anónimas). action=encuesta_codigo (GET) dice si un código vale.
     activarCodigosEncuesta() hace obligatorio el código (sin él ya no se puede contestar).
     Los códigos que empiezan por PRUEBA guardan en la ronda 0000-prueba. ***/
+/*** v27: PROMO NAVIDAD (semana.codektraining.es/navidad/). action=promo (GET): la persona elige el
+    día y la hora en que quiere empezar y se apunta. Queda en la pestaña "Promo Navidad" (para darle
+    la bienvenida) y su lead pasa a E7 Quiere contratar con ese día como visita. Sin límite de plazas. ***/
+/*** v28: PROMO NAVIDAD, aviso en cuanto alguien PULSA el botón del correo. El botón lleva su código
+    personal (?r=CODIGO, columna "codigo" de "Promo envíos") y la landing llama a action=promo_clic:
+    se apunta la hora en la columna "clic", sale en "Promo Navidad" como "ha pulsado el botón" (con su
+    teléfono) y llega un correo a PROMO_AVISO para llamarle aunque no termine. Si luego elige día, la
+    misma fila pasa a "apuntado" y llega otro aviso. Ejecuta probarAvisoPromo() una vez en el editor
+    para dar permiso de mandar correos. ***/
+/*** v29: el entrenador puede CAMBIAR SU PARTE. action=editar_parte (app del equipo, con su clave).
+    Si Jon aún no lo ha aprobado, se cambia ese mismo parte (columna editadoEn). Si ya estaba
+    aprobado, se crea un parte de CORRECCIÓN (columna corrige_a = id del parte original) que
+    Jon aprueba en Equipo como otro parte: cambia estado, visita y próximo contacto del lead (si
+    la corrección no pone próximo contacto, se quita el que había) y no cuenta como llamada nueva.
+    Si se rechaza una corrección, la llamada NO vuelve a la bandeja del entrenador. ***/
+/*** v30: LANDING DEL ANUNCIO (codektraining.es/prueba). La abre el botón de la pantalla final del
+    formulario de Meta. action=landing (GET) guarda cada paso según la persona lo contesta, buscando
+    el lead por su teléfono (últimos 9 dígitos); si Make aún no lo ha traído, lo crea (procedencia Ads)
+    y cuando llega el de Meta se le completan nombre y correo. Pasos: prefiere (reservar/llamar),
+    franja (si quiere llamada), entrena y busca (cambia el interés). La reserva va por action=reservar
+    con origen "Anuncio Meta". Cada paso queda también en la pestaña "Landing prueba" (embudo). ***/
 /*** Pega este codigo COMPLETO en Apps Script (sustituye lo anterior). ***/
 
 var TOKEN = 'codek-9fK2mP7qX4';   // PÚBLICO: está en las webs. No da acceso a los leads.
@@ -63,11 +84,11 @@ var ADMIN_HASH = '23fac5ca879848e803a7ff0625574f93cef6da2cafed214a302bd489afcdb4
 
 // Lo que se puede pedir solo con el TOKEN público (el resto exige la clave de admin).
 var PUBLICO_GET = {
-  huecos:1, lead:1, respuesta:1, reservar:1, visita:1, encuesta_resultados:1, encuesta_codigo:1, entrenadores:1,
+  huecos:1, lead:1, respuesta:1, reservar:1, visita:1, landing:1, promo:1, promo_clic:1, encuesta_resultados:1, encuesta_codigo:1, entrenadores:1,
   // App del equipo: cada una comprueba además la clave del entrenador.
   login_team:1, mis_leads:1, detalle_lead:1, enviar_parte:1, descartar_asignacion:1,
   descartar_todas:1, reagendar_asignacion:1, informe_entrenador:1, bolsa:1,
-  reintentar_asignacion:1, a_bolsa:1, coger_lead:1, marcar_favorito:1
+  reintentar_asignacion:1, a_bolsa:1, coger_lead:1, marcar_favorito:1, editar_parte:1
 };
 var PUBLICO_POST = { respuesta:1, reservar:1, encuesta:1 };
 
@@ -148,6 +169,13 @@ function doGet(e){
         var lkp = LockService.getScriptLock();
         try{ lkp.waitLock(20000); }catch(err){ out = {ok:false, error:'ocupado'}; return salida_(p, out); }
         try{ out = enviarParte_(p); } finally{ lkp.releaseLock(); }
+      }
+    } else if(p.action === 'editar_parte' && p.id_parte && p.id_entrenador){
+      if(!validarTeam_(p.id_entrenador, p.pin||'')) out = {ok:false, error:'pin'};
+      else {
+        var lkEp = LockService.getScriptLock();
+        try{ lkEp.waitLock(20000); }catch(err){ out = {ok:false, error:'ocupado'}; return salida_(p, out); }
+        try{ out = editarParte_(p); } finally{ lkEp.releaseLock(); }
       }
     } else if(p.action === 'partes_pendientes'){
       out = partesPendientes_();
@@ -232,6 +260,23 @@ function doGet(e){
     // ----- VISITAS DE LA LANDING (v19) -----
     else if(p.action === 'visita'){
       out = registrarVisita_(p);
+    }
+    // ----- LANDING DEL ANUNCIO (v30) -----
+    else if(p.action === 'landing'){
+      var lkLa = LockService.getScriptLock();
+      try{ lkLa.waitLock(20000); }catch(err){ out = {ok:false, error:'ocupado'}; return salida_(p, out); }
+      try{ out = pasoLanding_(p); } finally{ lkLa.releaseLock(); }
+    }
+    // ----- PROMO NAVIDAD (v27) -----
+    else if(p.action === 'promo'){
+      var lkPr = LockService.getScriptLock();
+      try{ lkPr.waitLock(20000); }catch(err){ out = {ok:false, error:'ocupado'}; return salida_(p, out); }
+      try{ out = apuntarPromo_(p); } finally{ lkPr.releaseLock(); }
+    }
+    else if(p.action === 'promo_clic'){
+      var lkPc = LockService.getScriptLock();
+      try{ lkPc.waitLock(20000); }catch(err){ out = {ok:false, error:'ocupado'}; return salida_(p, out); }
+      try{ out = clicPromo_(p); } finally{ lkPc.releaseLock(); }
     }
     // ----- ENCUESTA -----
     else if(p.action === 'encuesta_resultados'){
@@ -548,6 +593,7 @@ function misLeads_(id_entrenador){
   var partes = readPartes_();
   var asigCon = {};
   for(var p=0;p<partes.length;p++){
+    if(partes[p].corrige_a) continue;   // v29: las correcciones van aparte
     if(['pendiente','aprobado','rechazado'].indexOf(partes[p].estado)>=0){
       asigCon[partes[p].id_asignacion] = partes[p];
     }
@@ -599,7 +645,8 @@ function misLeads_(id_entrenador){
       duo_nombre: L.duoNombre || '',
       con_parte: !!parte,
       parte_estado: parte ? parte.estado : null,
-      parte_rechazo: (parte && parte.estado==='rechazado') ? (parte.nota_jon||'') : null
+      parte_rechazo: (parte && parte.estado==='rechazado') ? (parte.nota_jon||'') : null,
+      parte: (parte && parte.estado==='pendiente') ? datosParte_(parte) : null   // v29: para poder editarlo
     });
   }
   out.sort(function(x,y){ return x.creadoEn>y.creadoEn?-1:1; });
@@ -625,9 +672,13 @@ function informeEntrenador_(id_entrenador, desde, hasta){
   for(var i=0;i<leads.length;i++) leadsById[String(leads[i].id)] = leads[i];
   var stats = {total:0, cogio:0, no_cogio:0, buzon:0, apagado:0, duos:0};
   var lista = [];
+  // v29: última corrección de cada parte (las filas van en orden de creación)
+  var corr = {};
+  for(var c=0;c<partes.length;c++){ if(partes[c].corrige_a) corr[partes[c].corrige_a] = partes[c]; }
   for(var k=0;k<partes.length;k++){
     var p = partes[k];
     if(p.id_entrenador !== id_entrenador) continue;
+    if(p.corrige_a) continue;
     var dia = (p.creadoEn||'').substring(0,10);
     if(desde && dia < desde) continue;
     if(hasta && dia > hasta) continue;
@@ -647,7 +698,10 @@ function informeEntrenador_(id_entrenador, desde, hasta){
       propuesta_estado: p.propuesta_estado,
       propuesta_prox_fecha: p.propuesta_prox_fecha,
       propuesta_prox_tipo: p.propuesta_prox_tipo,
-      duo: p.duo
+      duo: p.duo,
+      editadoEn: p.editadoEn,
+      datos: datosParte_(p),
+      correccion: corr[p.id] ? {estado: corr[p.id].estado, motivo: corr[p.id].estado==='rechazado' ? corr[p.id].nota_jon : '', creadoEn: corr[p.id].creadoEn, datos: datosParte_(corr[p.id])} : null
     });
   }
   // Más recientes arriba
@@ -1036,6 +1090,70 @@ function enviarParte_(data){
   return {ok:true, id_parte:parte.id};
 }
 
+// v29: lo que se puede cambiar de un parte (para rellenar el formulario de la app)
+function datosParte_(P){
+  return {
+    id: P.id, resultado: P.resultado, nota_entrenador: P.nota_entrenador,
+    propuesta_estado: P.propuesta_estado, propuesta_prox_fecha: P.propuesta_prox_fecha,
+    propuesta_prox_hora: P.propuesta_prox_hora, propuesta_prox_tipo: P.propuesta_prox_tipo,
+    propuesta_prox_nota: P.propuesta_prox_nota, propuesta_visita_fecha: P.propuesta_visita_fecha,
+    propuesta_visita_hora: P.propuesta_visita_hora, sugerir_wa: P.sugerir_wa, texto_wa: P.texto_wa,
+    duo: P.duo, duo_nombre: P.duo_nombre, creadoEn: P.creadoEn
+  };
+}
+
+// v29: el entrenador cambia su parte.
+//  - Pendiente (Jon no lo ha visto): se cambia ese mismo parte.
+//  - Aprobado: parte nuevo de CORRECCIÓN (corrige_a) para que Jon lo apruebe. Si ya había
+//    una corrección pendiente de ese parte, se cambia esa (no se amontonan).
+function editarParte_(data){
+  var resultado = data.resultado || '';
+  if(resultado === 'ocupado') resultado = 'apagado';
+  if(['cogio','no_cogio','buzon','apagado'].indexOf(resultado) < 0) return {ok:false, error:'resultado no valido'};
+  var partes = readPartes_();
+  var P = null;
+  for(var i=0;i<partes.length;i++){ if(partes[i].id === String(data.id_parte)){ P = partes[i]; break; } }
+  if(!P) return {ok:false, error:'parte no encontrado'};
+  if(P.id_entrenador !== data.id_entrenador) return {ok:false, error:'no es tu parte'};
+  var campos = [
+    resultado, data.nota_entrenador || '', data.propuesta_estado || '',
+    data.propuesta_prox_fecha || '', data.propuesta_prox_hora || '', data.propuesta_prox_tipo || '', data.propuesta_prox_nota || '',
+    data.propuesta_visita_fecha || '', data.propuesta_visita_hora || '',
+    (data.sugerir_wa === 'true' || data.sugerir_wa === true) ? 'true' : 'false', data.texto_wa || ''
+  ]; // columnas 5 a 15
+  var duo = (String(data.duo) === '1' || data.duo === true) ? '1' : '';
+  var duoNom = duo ? (data.duo_nombre || '') : '';
+  var ahora = fechaHoraMadrid();
+  var s = hojaPartes_();
+  function escribir(idParte){
+    var d = s.getDataRange().getValues();
+    for(var r=1;r<d.length;r++){
+      if(String(d[r][0]) === idParte){
+        s.getRange(r+1, 5, 1, 11).setValues([campos]);
+        s.getRange(r+1, 20, 1, 3).setValues([[duo, duoNom, ahora]]);
+        return true;
+      }
+    }
+    return false;
+  }
+  if(P.estado === 'pendiente'){
+    escribir(P.id);
+    return {ok:true, modo:'editado', id_parte:P.id};
+  }
+  if(P.estado === 'rechazado') return {ok:false, error:'Jon rechazó este parte: corrígelo desde tu bandeja'};
+  if(P.estado !== 'aprobado') return {ok:false, error:'este parte ya no se puede cambiar'};
+  var orig = P.corrige_a || P.id;
+  for(var k=0;k<partes.length;k++){
+    if(partes[k].corrige_a === orig && partes[k].estado === 'pendiente'){
+      escribir(partes[k].id);
+      return {ok:true, modo:'correccion', id_parte:partes[k].id};
+    }
+  }
+  var id = 'pa' + Date.now() + Math.floor(Math.random()*1000);
+  s.appendRow([id, P.id_asignacion, P.id_lead, P.id_entrenador].concat(campos).concat(['pendiente', ahora, '', '', duo, duoNom, '', orig]));
+  return {ok:true, modo:'correccion', id_parte:id};
+}
+
 function partesPendientes_(){
   var partes = readPartes_();
   var leads = readLeads();
@@ -1045,11 +1163,14 @@ function partesPendientes_(){
   var entsById = {};
   for(var j=0;j<ents.length;j++) entsById[ents[j].id] = ents[j];
 
+  var partesById = {};
+  for(var pb=0;pb<partes.length;pb++) partesById[partes[pb].id] = partes[pb];
   var out = [];
   for(var k=0;k<partes.length;k++){
     if(partes[k].estado !== 'pendiente') continue;
     var L = leadsById[String(partes[k].id_lead)] || {};
     var E = entsById[partes[k].id_entrenador] || {};
+    var O = partes[k].corrige_a ? partesById[partes[k].corrige_a] : null;
     out.push({
       id_parte: partes[k].id,
       id_asignacion: partes[k].id_asignacion,
@@ -1073,7 +1194,10 @@ function partesPendientes_(){
       duo: partes[k].duo,
       duo_nombre: partes[k].duo_nombre,
       lead_duo: !!L.duo,
-      creadoEn: partes[k].creadoEn
+      creadoEn: partes[k].creadoEn,
+      editadoEn: partes[k].editadoEn,
+      corrige_a: partes[k].corrige_a,
+      original: O ? datosParte_(O) : null
     });
   }
   out.sort(function(x,y){ return x.creadoEn>y.creadoEn?-1:1; });
@@ -1087,9 +1211,10 @@ function aprobarParte_(data){
   for(var i=0;i<partes.length;i++){ if(partes[i].id === id_parte){ idx = i; break; } }
   if(idx === -1) return {ok:false, error:'parte no encontrado'};
   if(partes[idx].estado !== 'pendiente') return {ok:false, error:'ya gestionado'};
+  var esCorreccion = !!partes[idx].corrige_a;   // v29
   // v10: si esa llamada ya tiene otro parte aprobado, este es un repetido: se descarta sin tocar el lead.
   var asigsAp = readAsignaciones_();
-  for(var qa=0;qa<asigsAp.length;qa++){
+  for(var qa=0;qa<asigsAp.length && !esCorreccion;qa++){
     if(asigsAp[qa].id === partes[idx].id_asignacion && asigsAp[qa].estado === 'completado'){
       var spD = hojaPartes_(), dpD = spD.getDataRange().getValues();
       for(var rd=1;rd<dpD.length;rd++){
@@ -1120,6 +1245,45 @@ function aprobarParte_(data){
   // Formato nuevo: resultado primero, luego entrenador, luego fecha. Lo importante a la vista.
   var nota = '👤 ' + resTxt + ' · ' + nombreEntrenador_(P.id_entrenador) + ' · ' + fechaHora;
   if(P.nota_entrenador) nota += ' — ' + P.nota_entrenador;
+
+  // v29: CORRECCIÓN de un parte ya aprobado. No es una llamada nueva: no suma intentos ni
+  // toca la bolsa ni la asignación. Lo que diga la corrección manda; sin próximo contacto,
+  // se quita el que había (p.ej. "volver a contactar" y luego le dijo que ya nada).
+  if(esCorreccion){
+    if(P.propuesta_estado){ L.estado = P.propuesta_estado; }
+    if(P.propuesta_visita_fecha){ L.fechaVisita = P.propuesta_visita_fecha; }
+    if(P.propuesta_visita_hora){ L.horaVisita = P.propuesta_visita_hora; }
+    if(P.duo === true || String(P.duo) === '1'){ L.duo = true; if(P.duo_nombre) L.duoNombre = P.duo_nombre; }
+    if(P.propuesta_prox_fecha){
+      L.proxFecha = P.propuesta_prox_fecha;
+      L.proxHora = P.propuesta_prox_hora || '';
+      L.proxTipo = P.propuesta_prox_tipo || 'llamada';
+      L.proxNota = P.propuesta_prox_nota || '';
+      L.proxFranja = parseInt((P.propuesta_prox_hora||'09:00').substring(0,2),10)<14?'manana':'tarde';
+      L.llamadasHechas = 0; L.rezagado = false; L.mensajeEnviadoEn = '';
+    } else if(P.sugerir_wa && P.texto_wa){
+      L.proxFecha = hoy; L.proxHora = ''; L.proxTipo = 'mensaje'; L.proxFranja = 'manana';
+      L.proxNota = 'Mensaje sugerido por ' + nombreEntrenador_(P.id_entrenador) + ': ' + String(P.texto_wa).substring(0, 140);
+      L.llamadasHechas = 0; L.rezagado = false; L.mensajeEnviadoEn = '';
+    } else {
+      L.proxFecha = ''; L.proxHora = ''; L.proxTipo = ''; L.proxNota = ''; L.proxFranja = '';
+      L.llamadasHechas = 0; L.rezagado = false;
+    }
+    L.nota = (L.nota?L.nota+'\n':'') + '✏️ Corrige su parte · ' + nombreEntrenador_(P.id_entrenador) + ' · ' + fechaHora + ' · ' + resTxt
+      + (P.propuesta_estado ? ' → ' + P.propuesta_estado : '') + (P.nota_entrenador ? ' — ' + P.nota_entrenador : '');
+    L.ultimoContacto = hoy;
+    actualizarLeadEnSheet_(L);
+    var spC = hojaPartes_(), dpC = spC.getDataRange().getValues();
+    for(var rc=1;rc<dpC.length;rc++){
+      if(String(dpC[rc][0]) === id_parte){
+        spC.getRange(rc+1, 16).setValue('aprobado');
+        spC.getRange(rc+1, 18).setValue(fechaHora);
+        if(data.nota_jon) spC.getRange(rc+1, 19).setValue(data.nota_jon);
+        break;
+      }
+    }
+    return {ok:true, correccion:true, sugerir_wa: P.sugerir_wa, texto_wa: P.texto_wa, id_lead: P.id_lead, lead: L, vuelve_a_bolsa: false};
+  }
 
   // Contador histórico TOTAL de intentos de llamada (sube siempre, sin importar el resultado)
   // v12: + las llamadas previas de esta asignación (reintentos y reagendados tras hablar)
@@ -1215,6 +1379,7 @@ function rechazarParte_(data){
       sp.getRange(r+1, 16).setValue('rechazado');
       sp.getRange(r+1, 18).setValue(fechaHoraMadrid());
       sp.getRange(r+1, 19).setValue(motivo);
+      if(String(dp[r][22]||'')) return {ok:true};   // v29: era una corrección: la llamada sigue cerrada
       // La asignacion vuelve a "pendiente" para que el entrenador pueda corregir
       var sa = hojaAsignaciones_();
       var da = sa.getDataRange().getValues();
@@ -1261,7 +1426,8 @@ function readPartes_(){
       propuesta_visita_fecha:_fechaSoloDia_(r[11]), propuesta_visita_hora:_horaTxt_(r[12]),
       sugerir_wa:String(r[13])==='true', texto_wa:String(r[14]||''),
       estado:String(r[15]||''), creadoEn:_fechaTxt_(r[16]), revisadoEn:_fechaTxt_(r[17]), nota_jon:String(r[18]||''),
-      duo:String(r[19]||'')==='1', duo_nombre:String(r[20]||'')
+      duo:String(r[19]||'')==='1', duo_nombre:String(r[20]||''),
+      editadoEn:_fechaTxt_(r[21]), corrige_a:String(r[22]||'')   // v29
     });
   }
   return out;
@@ -1282,6 +1448,7 @@ function hojaPartes_(){
     ]]);
   }
   if(s.getRange(1,20).getValue() !== 'duo'){ s.getRange(1,20,1,2).setValues([['duo','duo_nombre']]); } // v14
+  if(s.getRange(1,22).getValue() !== 'editadoEn'){ s.getRange(1,22,1,2).setValues([['editadoEn','corrige_a']]); } // v29
   return s;
 }
 
@@ -1394,6 +1561,9 @@ function reservar(data){
     data.id_lead || '', creadoEn, 'activo'
   ]);
   actualizarLeadDesdeReserva_(data, idReserva, creadoEn);
+  if(String(data.origen || '') === ORIGEN_LANDING){
+    try{ apuntarLanding_('', 'reserva', data.fecha + ' ' + data.hora, soloDigitos_(data.tel).slice(-9)); }catch(err){}
+  }
   return {ok:true, id_reserva:idReserva, fecha:data.fecha, hora:data.hora, tipo:data.tipo};
 }
 
@@ -1416,16 +1586,17 @@ function actualizarLeadDesdeReserva_(data, idReserva, creadoEn){
   var franja = (hh < 14) ? 'manana' : 'tarde';
   var nota;
   var origen = String(data.origen || '').slice(0, 40);
+  var esAnuncio = origen === ORIGEN_LANDING;   // v30: la landing del anuncio no es la semana gratis
   if(data.tipo === 'prueba'){
     nota = '📅 ' + creadoEn + ' · RESERVÓ CLASE DE PRUEBA para ' + data.fecha + ' a las ' + data.hora
-      + (origen ? ' (semana gratis · ' + origen + ')' : '');
+      + (esAnuncio ? ' (landing del anuncio)' : origen ? ' (semana gratis · ' + origen + ')' : '');
   } else {
     nota = '📞 ' + creadoEn + ' · RESERVÓ LLAMADA para ' + data.fecha + ' a las ' + data.hora;
   }
   if(idx === -1){
     var nuevoLead = {
       id: 'res_' + idReserva, nombre: data.nombre || '', tel: data.tel || '', mail: data.mail || '',
-      procedencia: origen ? 'QR' : 'Web', interes: 'Sin definir',
+      procedencia: esAnuncio ? 'Ads' : origen ? 'QR' : 'Web', interes: 'Sin definir',
       estado: data.tipo === 'prueba' ? 'E5' : 'E4',
       nota: nota, fechaGestion: hoy,
       fechaVisita: data.tipo === 'prueba' ? data.fecha : '',
@@ -1459,6 +1630,162 @@ function actualizarLeadDesdeReserva_(data, idReserva, creadoEn){
   // OPTIMIZACIÓN: solo escribir el lead modificado o nuevo.
   var leadAEscribir = (idx === -1) ? leads[leads.length-1] : leads[idx];
   actualizarLeadEnSheet_(leadAEscribir);
+}
+
+// ============================================================
+//   PROMO NAVIDAD (v27): se apuntan desde la landing eligiendo el día en que empiezan
+// ============================================================
+var PROMO_HOJA = 'Promo Navidad';
+var PROMO_CAB  = ['fecha','estado','grupo','nombre','telefono','email','empieza','hora','bienvenida','nota'];
+var PROMO_ENVIOS = 'Promo envíos';      // la lista del envío (la rellena el script de correos): codigo, clic...
+var PROMO_AVISO  = 'codek@codektr.com'; // aquí llega un correo cuando alguien pulsa el botón o se apunta
+
+function hojaPromo_(){
+  var b = libro_(), s = b.getSheetByName(PROMO_HOJA);
+  if(!s){
+    s = b.insertSheet(PROMO_HOJA);
+    s.setFrozenRows(1);
+  }
+  if(s.getLastRow() <= 1) s.getRange(1, 1, 1, PROMO_CAB.length).setValues([PROMO_CAB]).setFontWeight('bold');
+  return s;
+}
+
+// Fila (1-based) de "Promo Navidad" con ese teléfono (últimos 9 dígitos) o ese correo; -1 si no hay.
+function filaPromoContacto_(v, t9, mails){
+  for(var i = 1; i < v.length; i++){
+    if(t9 && soloDigitos_(v[i][4]).slice(-9) === t9) return i + 1;
+    var m = String(v[i][5]).trim().toLowerCase();
+    if(m && mails.indexOf(m) >= 0) return i + 1;
+  }
+  return -1;
+}
+
+// La fila de "Promo envíos" con ese código personal (el ?r= del botón del correo); null si no existe.
+function envioPromo_(cod){
+  cod = String(cod == null ? '' : cod).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16);
+  if(cod.length < 6) return null;
+  var s = libro_().getSheetByName(PROMO_ENVIOS);
+  if(!s) return null;
+  var v = s.getDataRange().getValues(), cab = v[0].map(function(x){ return String(x).trim(); }), c = {};
+  ['nombre','email','grupo','detalle','telefono','codigo','clic'].forEach(function(k){ c[k] = cab.indexOf(k); });
+  if(c.codigo < 0) return null;
+  for(var i = 1; i < v.length; i++){
+    if(String(v[i][c.codigo]).trim().toUpperCase() !== cod) continue;
+    var val = function(k){ return c[k] >= 0 ? String(v[i][c[k]]).trim() : ''; };
+    return {s: s, fila: i + 1, col: c, nombre: val('nombre'), email: val('email').toLowerCase(), grupo: val('grupo'),
+            detalle: val('detalle'), tel: val('telefono'), clic: val('clic')};
+  }
+  return null;
+}
+
+function leadPorContacto_(leads, t9, mails){
+  for(var j = 0; j < leads.length; j++){
+    var m = String(leads[j].mail || '').trim().toLowerCase();
+    if((t9 && soloDigitos_(leads[j].tel).slice(-9) === t9) || (m && mails.indexOf(m) >= 0)) return j;
+  }
+  return -1;
+}
+
+// Correo a Jon. Si falla (p. ej. falta dar permiso) no rompe nada: la persona sigue apuntada.
+function avisarPromo_(asunto, lineas){
+  try{
+    var url = 'https://docs.google.com/spreadsheets/d/' + libro_().getId() + '/edit#gid=' + hojaPromo_().getSheetId();
+    MailApp.sendEmail({to: PROMO_AVISO, subject: asunto, name: 'CODEK CRM',
+                       body: lineas.filter(function(x){ return x !== null; }).join('\n') + '\n\nLista: ' + url});
+  }catch(err){ console.log('Aviso de la promo no enviado: ' + err); }
+}
+function lineasContactoPromo_(nombre, tel, mail, grupo, detalle){
+  var t9 = soloDigitos_(tel).slice(-9);
+  return ['Nombre: ' + (nombre || '-'),
+          'Teléfono: ' + (tel || 'no lo tenemos') + (t9.length === 9 ? '  ·  WhatsApp: https://wa.me/34' + t9 : ''),
+          'Email: ' + (mail || '-'),
+          'Grupo: ' + (grupo === 'exsocios' ? 'ex-socio' : grupo === 'leads' ? 'lead (nunca se apuntó)' : (grupo || 'web')),
+          detalle ? 'Antes tenía: ' + detalle : null];
+}
+// Para dar permiso de mandar correos: ejecútala una vez en el editor (manda un aviso de prueba).
+function probarAvisoPromo(){
+  ScriptApp.requireScopes(ScriptApp.AuthMode.FULL, ['https://www.googleapis.com/auth/script.send_mail']);   // pide el permiso si falta
+  avisarPromo_('🎄 Prueba del aviso de la promo', ['Si te llega esto, los avisos de la promo de Navidad funcionan.']);
+}
+
+// El botón del correo abre la landing con ?r=CODIGO y la landing llama aquí nada más cargar.
+function clicPromo_(p){
+  var e = envioPromo_(p.r);
+  if(!e) return {ok:false, error:'codigo'};
+  if(e.clic) return {ok:true, nombre: e.nombre, email: e.email, repetido: true};   // solo se avisa la primera vez
+  var ahora = fechaHoraMadrid();
+  if(e.col.clic >= 0) e.s.getRange(e.fila, e.col.clic + 1).setNumberFormat('@').setValue(ahora);
+
+  var leads = readLeads(), idx = leadPorContacto_(leads, soloDigitos_(e.tel).slice(-9), [e.email]);
+  var tel = e.tel || (idx >= 0 ? String(leads[idx].tel || '') : '');
+  var s = hojaPromo_(), v = s.getDataRange().getValues();
+  if(filaPromoContacto_(v, soloDigitos_(tel).slice(-9), [e.email]) < 0){
+    s.getRange(s.getLastRow() + 1, 1, 1, PROMO_CAB.length).setNumberFormat('@')
+     .setValues([[ahora, 'ha pulsado el botón', e.grupo, e.nombre, tel, e.email, '', '', '', '']]);
+  }
+  if(idx >= 0){
+    var l = leads[idx];
+    l.nota = (l.nota ? l.nota + '\n' : '') + '🎄 ' + ahora + ' · PROMO NAVIDAD 3x1: ha pulsado el botón del correo (aún no ha elegido día)';
+    actualizarLeadEnSheet_(l);
+  }
+  avisarPromo_('🎄 ' + (e.nombre || e.email) + ' ha pulsado el botón de la promo',
+    ['Acaba de abrir la promo de Navidad desde el correo. Aún no ha elegido día: es buen momento para escribirle o llamarle.', '']
+      .concat(lineasContactoPromo_(e.nombre, tel, e.email, e.grupo, e.detalle)));
+  return {ok:true, nombre: e.nombre, email: e.email};
+}
+
+function apuntarPromo_(d){
+  var limpio = function(v, n){ return String(v == null ? '' : v).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n); };
+  var nombre = limpio(d.nombre, 60), tel = limpio(d.tel, 20), mail = limpio(d.mail, 80).toLowerCase();
+  var grupo = limpio(d.grupo, 20).toLowerCase().replace(/[^a-z0-9_-]/g, '');
+  var fecha = limpio(d.fecha, 10), hora = limpio(d.hora, 5);
+  if(nombre.length < 2) return {ok:false, error:'nombre'};
+  if(soloDigitos_(tel).length < 9) return {ok:false, error:'telefono no valido'};
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || fecha <= hoyMadrid() || fecha > sumarDias_(hoyMadrid(), 60)) return {ok:false, error:'fecha'};
+  if(slotsDeDia_('prueba', fecha).indexOf(hora) === -1) return {ok:false, error:'hora no valida para ese dia'};
+
+  // Si viene del botón del correo (?r=), también se le reconoce por el correo al que se lo mandamos.
+  var env = d.r ? envioPromo_(d.r) : null;
+  var mails = [mail, env ? env.email : ''].filter(function(x){ return x; });
+  if(env && !grupo) grupo = env.grupo;
+
+  // Una fila por persona (teléfono o correo): si ya había pulsado o vuelve a apuntarse, se actualiza.
+  var s = hojaPromo_(), t9 = soloDigitos_(tel).slice(-9);
+  var fila = [fechaHoraMadrid(), 'apuntado', grupo, nombre, tel, mail, fecha, hora, '', ''];
+  var v = s.getDataRange().getValues(), donde = filaPromoContacto_(v, t9, mails);
+  var repetido = donde > 0 && String(v[donde-1][1]) === 'apuntado';
+  if(donde > 0){
+    fila[8] = v[donde-1][8]; fila[9] = v[donde-1][9];   // lo que haya escrito Jon se queda
+    s.getRange(donde, 1, 1, fila.length).setNumberFormat('@').setValues([fila]);
+  } else {
+    s.getRange(s.getLastRow() + 1, 1, 1, fila.length).setNumberFormat('@').setValues([fila]);
+  }
+
+  // El lead: si ya existe (mismo teléfono o correo) pasa a E7; si no, se crea.
+  var leads = readLeads(), idx = leadPorContacto_(leads, t9, mails);
+  var nota = '🎄 ' + fechaHoraMadrid() + ' · PROMO NAVIDAD 3x1 (' + (grupo || 'web') + '): quiere empezar el ' + fecha + ' a las ' + hora;
+  var l;
+  if(idx === -1){
+    l = { id: 'promo_' + Date.now() + Math.floor(Math.random()*1000), nombre: nombre, tel: tel, mail: mail,
+          procedencia: grupo === 'exsocios' ? 'Otro' : 'Web', interes: 'Sin definir', estado: 'E7',
+          nota: nota, fechaGestion: hoyMadrid(), fechaVisita: fecha, horaVisita: hora,
+          ultimoContacto: '', creadoEn: new Date().toISOString(), llamar: false, llamarResultado: '',
+          proxFecha: '', proxHora: '', proxTipo: '', proxFranja: '', proxNota: '', llamadasHechas: 0, rezagado: false };
+  } else {
+    l = leads[idx];
+    l.estado = 'E7'; l.fechaVisita = fecha; l.horaVisita = hora;
+    l.nota = (l.nota ? l.nota + '\n' : '') + nota;
+    l.ultimoContacto = hoyMadrid();
+    if(!l.nombre) l.nombre = nombre;
+    if(mail && !l.mail) l.mail = mail;
+  }
+  actualizarLeadEnSheet_(l);
+
+  var dm = fecha.split('-');
+  avisarPromo_('✅ ' + nombre + (repetido ? ' ha cambiado su día en la promo: ' : ' se ha apuntado a la promo: ') + dm[2] + '/' + dm[1] + ' a las ' + hora,
+    ['Empieza el ' + dm[2] + '/' + dm[1] + '/' + dm[0] + ' a las ' + hora + '. Escríbele para darle la bienvenida.', '']
+      .concat(lineasContactoPromo_(nombre, tel, mail, grupo, env ? env.detalle : '')));
+  return {ok:true, fecha:fecha, hora:hora, repetido: repetido};
 }
 
 function readReservas_(){
@@ -1538,6 +1865,15 @@ function anadirLead(lead){
   if(telNuevo){
     for(var i=0;i<leads.length;i++){
       if(soloDigitos_(leads[i].tel).slice(-9) === telNuevo){
+        // v30: si lo creó antes la landing del anuncio (la persona fue más rápida que Make),
+        // se completa con lo que trae Meta en vez de descartarlo.
+        var ex = leads[i];
+        if(String(ex.id).indexOf('land_') === 0 && (!ex.nombre || !ex.mail)){
+          if(!ex.nombre && lead.nombre) ex.nombre = lead.nombre;
+          if(!ex.mail && lead.mail) ex.mail = lead.mail;
+          actualizarLeadEnSheet_(ex);
+          return {ok:true, duplicado:true, completado:true};
+        }
         return {ok:true, duplicado:true};
       }
     }
@@ -1554,6 +1890,106 @@ function anadirLead(lead){
   actualizarLeadEnSheet_(leads[leads.length-1]); // OPTIMIZACIÓN: solo añadir una fila
   return {ok:true, anadido:true};
 }
+
+// ============================================================
+//   LANDING DEL ANUNCIO (v30): codektraining.es/prueba
+// ============================================================
+var ORIGEN_LANDING = 'Anuncio Meta';
+var LANDING_HOJA = 'Landing prueba';
+// Respuestas válidas de cada paso y cómo se leen en la nota del lead.
+var LANDING_PASOS = {
+  telefono: { '': 'Ha dejado su teléfono en la landing del anuncio' },
+  prefiere: { reservar: 'Prefiere RESERVAR CLASE DE PRUEBA', llamar: 'Prefiere QUE LE LLAMEMOS' },
+  franja:   { manana: 'Mejor llamarle POR LA MAÑANA', tarde: 'Mejor llamarle POR LA TARDE', igual: 'Le da igual la hora de la llamada' },
+  entrena:  { si: 'Ya entrena', antes: 'Entrenó hace tiempo', nunca: 'Nunca ha entrenado' },
+  busca:    { grupo: 'Busca CLASES EN GRUPO', personal: 'Busca ENTRENAMIENTO PERSONAL', rack: 'Busca ENTRENAMIENTO LIBRE (rack)', nose: 'Aún no sabe qué busca' },
+  whatsapp: { '': 'Ha pulsado «Avisar por WhatsApp» (mira si te ha escrito)' }
+};
+var LANDING_INTERES = { grupo: 'Clases dirigidas', personal: 'Entrenamiento personal', rack: 'Espacio exclusivo' };
+var ESTADOS_SIN_GESTION = { '':1, E0:1, E1:1, 'E2.1':1, E3:1, ANT:1 };
+
+function pasoLanding_(p){
+  var paso = String(p.paso || ''), valor = String(p.valor == null ? '' : p.valor);
+  var visitante = String(p.visitante || '').replace(/[^a-z0-9]/gi, '').slice(0, 20);
+  if(paso === 'visita'){ apuntarLanding_(visitante, 'visita', '', ''); return {ok:true}; }
+  if(!LANDING_PASOS[paso] || !(valor in LANDING_PASOS[paso])) return {ok:false, error:'paso'};
+  var t9 = soloDigitos_(p.tel).slice(-9);
+  if(!/^[6789]\d{8}$/.test(t9)) return {ok:false, error:'telefono no valido'};
+
+  var leads = readLeads(), idx = -1;
+  for(var i = 0; i < leads.length; i++){ if(soloDigitos_(leads[i].tel).slice(-9) === t9){ idx = i; break; } }
+  var fh = fechaHoraMadrid(), hoy = fh.substring(0, 10);
+  var l = idx >= 0 ? leads[idx] : {
+    id: 'land_' + Date.now() + Math.floor(Math.random()*1000), nombre: '', tel: t9, mail: '',
+    procedencia: 'Ads', interes: 'Sin definir', estado: 'E0', nota: '', fechaGestion: hoy, fechaVisita: '',
+    ultimoContacto: '', creadoEn: new Date().toISOString(), llamar: false, llamarResultado: ''
+  };
+  l.landing = l.landing || {};
+  var antes = l.landing[paso];
+  l.landing[paso] = valor;
+  l.landing.ultimo = fh;
+  var estado = String(l.estado || '');
+
+  if(paso === 'prefiere' && valor === 'llamar' && ESTADOS_SIN_GESTION[estado]){
+    l.estado = 'E2'; l.proxFecha = hoy; l.proxTipo = 'llamada';
+    l.proxFranja = parseInt(fh.substring(11, 13), 10) < 14 ? 'manana' : 'tarde';
+    l.proxNota = 'Ha pedido que le llamemos (landing del anuncio)';
+    l.llamadasHechas = 0; l.rezagado = false;
+  }
+  if(paso === 'prefiere' && valor === 'reservar' && ESTADOS_SIN_GESTION[estado]){
+    // Si no llega a elegir hora se queda en "quiere reservar"; al reservar, action=reservar lo pasa a E5.
+    l.estado = 'E4'; l.proxFecha = hoy; l.proxTipo = 'llamada';
+    l.proxNota = 'Quiere clase de prueba (landing del anuncio): si no ha reservado hora, llamar para cerrarla';
+  }
+  if(paso === 'franja' && valor !== 'igual' && l.proxTipo === 'llamada') l.proxFranja = valor;
+  if(paso === 'busca' && LANDING_INTERES[valor] && (!l.interes || l.interes === 'Sin definir')) l.interes = LANDING_INTERES[valor];
+
+  // Una línea por respuesta (si cambia de opinión, se apunta también).
+  if(antes !== valor) l.nota = (l.nota ? l.nota + '\n' : '') + '🧭 ' + fh + ' · ' + LANDING_PASOS[paso][valor];
+  if(paso !== 'telefono') l.ultimoContacto = hoy;
+  actualizarLeadEnSheet_(l);
+  apuntarLanding_(visitante, paso, valor, t9);
+  return {ok:true, nuevo: idx < 0};
+}
+
+// Pestaña "Landing prueba": una fila por paso, para ver dónde se queda la gente.
+function hojaLanding_(){
+  var ss = libro_(), sh = ss.getSheetByName(LANDING_HOJA);
+  if(sh) return sh;
+  sh = ss.insertSheet(LANDING_HOJA);
+  sh.getRange(1,1,1,6).setValues([['Fecha','Hora','Visitante','Paso','Respuesta','Teléfono']]).setFontWeight('bold');
+  sh.setFrozenRows(1);
+  var r = [
+    ['EMBUDO (personas distintas)', ''],
+    ['Abren la landing', '=COUNTUNIQUEIFS(C2:C,D2:D,"visita")'],
+    ['Dejan el teléfono', '=COUNTUNIQUEIFS(F2:F,D2:D,"telefono")'],
+    ['Quieren clase de prueba', '=COUNTUNIQUEIFS(F2:F,D2:D,"prefiere",E2:E,"reservar")'],
+    ['Reservan día y hora', '=COUNTUNIQUEIFS(F2:F,D2:D,"reserva")'],
+    ['Quieren que les llamemos', '=COUNTUNIQUEIFS(F2:F,D2:D,"prefiere",E2:E,"llamar")'],
+    ['Contestan las preguntas', '=COUNTUNIQUEIFS(F2:F,D2:D,"busca")'],
+    ['Pulsan WhatsApp', '=COUNTUNIQUEIFS(F2:F,D2:D,"whatsapp")']
+  ];
+  var sep = /^en/.test(ss.getSpreadsheetLocale()) ? ',' : ';';
+  sh.getRange(1,8,r.length,1).setValues(r.map(function(x){ return [x[0]]; }));
+  sh.getRange(2,9,r.length-1,1).setFormulas(r.slice(1).map(function(x){ return [x[1].replace(/,/g, sep)]; }));
+  sh.getRange(1,8,1,2).setFontWeight('bold');
+  sh.getRange(2,9,r.length-1,1).setFontWeight('bold');
+  sh.getRange('A:A').setNumberFormat('dd/mm/yyyy');
+  sh.getRange('B:B').setNumberFormat('@');
+  sh.getRange('F:F').setNumberFormat('@');
+  sh.setColumnWidth(8, 230);
+  return sh;
+}
+function apuntarLanding_(visitante, paso, valor, t9){
+  var ahora = new Date();
+  var dia = Utilities.parseDate(Utilities.formatDate(ahora,'Europe/Madrid','yyyy-MM-dd'), 'Europe/Madrid', 'yyyy-MM-dd');
+  var sh = hojaLanding_();
+  var ult = sh.getRange(sh.getMaxRows(), 1).getNextDataCell(SpreadsheetApp.Direction.UP).getRow();
+  if(ult + 1 > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), 500);
+  sh.getRange(ult + 1, 1, 1, 6).setValues([[dia, Utilities.formatDate(ahora,'Europe/Madrid','HH:mm'), visitante, paso, valor, t9]]);
+}
+/** Ejecuta esto una vez en el editor si quieres crear ya la pestaña "Landing prueba". */
+function configurarLanding(){ hojaLanding_(); }
 
 // ============================================================
 //   ACCESO A HOJAS
