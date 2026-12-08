@@ -3,3 +3,9 @@
 dossiers/
 CLAVE-CRM.txt
 CLAVES-ENTRENADORES.txt
+
+# Informes de la encuesta por entrenador (datos personales: el repo es público)
+informes-encuesta/
+# Borradores de la web: van en el repo codektraining-es, no aquí
+web-seo/
+web-seo-original-*/
