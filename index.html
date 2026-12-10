@@ -135,6 +135,7 @@ tr:hover td{background:#f9f9f9}
 .rv-e8{background:#EAF3DE;border-color:#3B6D11;color:#3B6D11}
 .rv-e7{background:#EEEDFE;border-color:#3C3489;color:#3C3489}
 .rv-e6{background:#E1F5EE;border-color:#085041;color:#085041}
+.rv-e9{background:#FCEBEB;border-color:#791F1F;color:#791F1F}
 .agenda-fecha-box{text-align:center;min-width:44px;background:#F5E9EB;border-radius:6px;padding:4px 6px}
 .agenda-dia-num{font-size:20px;font-weight:700;color:#7E1F2D;line-height:1}
 .agenda-dia-name{font-size:10px;color:#7E1F2D;font-weight:600;text-transform:uppercase}
@@ -989,7 +990,22 @@ tr:hover td{background:#f9f9f9}
     <button class="rv-btn rv-e8" onclick="rvResultado('E8')">🎉 Ha contratado<small>E8 · Cliente</small></button>
     <button class="rv-btn rv-e7" onclick="rvResultado('E7')">🔥 Está interesado<small>E7 · Quiere contratar</small></button>
     <button class="rv-btn rv-e6" onclick="rvResultado('E6')">🤔 Se lo tiene que pensar<small>E6 · Ha visitado</small></button>
+    <button class="rv-btn rv-e9" onclick="rvPaso(5)">🗑️ No le interesa<small>E9 · Basura (lejos, precio, no le ha gustado…)</small></button>
     <button class="abtn" onclick="rvPaso(1)">← Atrás</button>
+  </div>
+  <div id="rvPaso5" style="display:none">
+    <p style="font-size:14px;font-weight:700;margin-bottom:10px">¿Por qué no le interesa?</p>
+    <div class="rvm-dias" id="rvbMotivos">
+      <button type="button" onclick="rvbMotivo(this)">Le queda lejos</button>
+      <button type="button" onclick="rvbMotivo(this)">Precio alto</button>
+      <button type="button" onclick="rvbMotivo(this)">No le ha gustado</button>
+      <button type="button" onclick="rvbMotivo(this)">Horarios</button>
+    </div>
+    <input type="text" id="rvbTexto" placeholder="Motivo (opcional)" style="width:100%;border:1.5px solid #ddd;border-radius:8px;padding:9px 11px;font-size:13px;font-family:inherit;margin-bottom:10px">
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="rv-btn rv-e9" style="flex:1;margin:0;text-align:center" onclick="rvBasura()">🗑️ Pasar a basura</button>
+      <button class="abtn" style="flex:0 0 auto" onclick="rvPaso(2)">← Atrás</button>
+    </div>
   </div>
   <div id="rvPaso3" style="display:none">
     <p style="font-size:14px;font-weight:700;margin-bottom:10px">¿Qué hacemos?</p>
@@ -3405,7 +3421,9 @@ function abrirResVisita(id,paso,futura){
 function rvPaso(n){
   const l=leads.find(x=>x.id===RV_ID);
   const nom=l?(l.nombre||l.tel||''):'';
-  document.getElementById('rvTitulo').textContent=n===4?'🔁 '+nom+' · pendiente de reagendar':n===2?'✅ '+nom+' ha venido':(n===3?(RV_FUTURA?'🚫 '+nom+' no va a venir':'❌ '+nom+' no ha venido'):'¿Ha venido '+nom+'?');
+  if(n===5){document.getElementById('rvbTexto').value='';document.querySelectorAll('#rvbMotivos button').forEach(b=>b.classList.remove('on'));}
+  document.getElementById('rvPaso5').style.display=n===5?'':'none';
+  document.getElementById('rvTitulo').textContent=n===5?'🗑️ '+nom+' · no le interesa':n===4?'🔁 '+nom+' · pendiente de reagendar':n===2?'✅ '+nom+' ha venido':(n===3?(RV_FUTURA?'🚫 '+nom+' no va a venir':'❌ '+nom+' no ha venido'):'¿Ha venido '+nom+'?');
   document.getElementById('rvPaso4').style.display=n===4?'':'none';
   document.getElementById('rvPaso1').style.display=n===1?'':'none';
   document.getElementById('rvPaso2').style.display=n===2?'':'none';
@@ -3497,6 +3515,23 @@ function rvResultado(res){
   l.nota=(l.nota?l.nota+'\n':'')+txt+' ('+_txtVisita(l)+')';
   l.estado=res==='NOVINO'?'E5.1':res;
   l.ultimoContacto=hoyISO();
+  save();
+  cerrarResVisita();
+  render();renderAgenda();actualizarAgendaBadge();renderStats();
+}
+// Vino pero no le interesa: a basura (E9) con el motivo en la nota
+function rvbMotivo(btn){
+  document.querySelectorAll('#rvbMotivos button').forEach(b=>b.classList.toggle('on',b===btn));
+  document.getElementById('rvbTexto').value=btn.textContent;
+}
+function rvBasura(){
+  const l=leads.find(x=>x.id===RV_ID);if(!l){cerrarResVisita();return;}
+  const motivo=document.getElementById('rvbTexto').value.trim();
+  l.nota=(l.nota?l.nota+'\n':'')+'✅ Vino a la visita · 🗑️ no le interesa'+(motivo?': '+motivo:'')+' ('+_txtVisita(l)+')';
+  l.estado='E9';
+  l.ultimoContacto=hoyISO();
+  // Ya no hay nada que hacer con él: fuera mensajes y llamadas programadas
+  l.proxTipo='';l.proxFecha='';l.proxFranja='';l.proxHora='';l.proxNota='';l.proxMsgTexto='';l.proxMsgPara='';
   save();
   cerrarResVisita();
   render();renderAgenda();actualizarAgendaBadge();renderStats();
