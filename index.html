@@ -136,6 +136,12 @@ tr:hover td{background:#f9f9f9}
 .rv-e7{background:#EEEDFE;border-color:#3C3489;color:#3C3489}
 .rv-e6{background:#E1F5EE;border-color:#085041;color:#085041}
 .rv-e9{background:#FCEBEB;border-color:#791F1F;color:#791F1F}
+.ev-fila{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;border:1px solid #eee;border-radius:8px;padding:8px 10px;margin-top:8px}
+.ev-lab{flex:0 0 100%;font-size:11px;font-weight:700;color:#777}
+.ev-val{flex:1;min-width:0;font-size:13.5px;white-space:pre-wrap;color:#1a1a1a}
+.ev-grande{font-size:15px;font-weight:700;color:#7E1F2D}
+.ev-cp{flex:0 0 auto;padding:5px 10px;font-size:12px;font-weight:700;border:1.5px solid #ddd;border-radius:7px;background:#fff;cursor:pointer;font-family:inherit}
+.ev-cp.ok{background:#EAF3DE;border-color:#3B6D11;color:#3B6D11}
 .agenda-fecha-box{text-align:center;min-width:44px;background:#F5E9EB;border-radius:6px;padding:4px 6px}
 .agenda-dia-num{font-size:20px;font-weight:700;color:#7E1F2D;line-height:1}
 .agenda-dia-name{font-size:10px;color:#7E1F2D;font-weight:600;text-transform:uppercase}
@@ -973,6 +979,22 @@ tr:hover td{background:#f9f9f9}
     <button class="abtn" onclick="var id=FICHA_ID;cerrarFicha();abrirModalAgenda(id,'mensaje')">💬 Programar mensaje</button>
     <button class="abtn" onclick="var id=FICHA_ID;cerrarFicha();abrirModal(id)">✎ Editar lead</button>
     <button class="abtn" onclick="cerrarFicha()" style="background:#7E1F2D;color:#fff;border-color:#7E1F2D">Cerrar</button>
+  </div>
+</div>
+</div>
+
+<div class="modal-overlay" id="modalEventoWa" onclick="if(event.target===this)cerrarEventoWa()">
+<div class="modal-box" style="width:440px">
+  <h3 id="evTitulo">📅 Evento de WhatsApp</h3>
+  <p style="font-size:12.5px;color:#666;margin:-6px 0 12px;line-height:1.45"><b>1.</b> Abre el chat · <b>2.</b> Pulsa 📎 → <b>Evento</b> · <b>3.</b> Copia y pega cada dato. WhatsApp le recordará la visita y podrá contestar si va.</p>
+  <a id="evAbrir" class="rv-btn vis-reag" style="display:block;text-align:center;text-decoration:none;background:#25D366;border-color:#25D366;color:#fff" target="_blank">💬 Abrir su chat de WhatsApp</a>
+  <div class="ev-fila"><div class="ev-lab">Nombre del evento</div><div class="ev-val" id="evNombre"></div><button type="button" class="ev-cp" onclick="evCopiar(this,'evNombre')">Copiar</button></div>
+  <div class="ev-fila"><div class="ev-lab">Fecha y hora <span style="font-weight:600;color:#999">(se eligen en el calendario de WhatsApp)</span></div><div class="ev-val ev-grande" id="evCuando"></div></div>
+  <div class="ev-fila"><div class="ev-lab">Ubicación</div><div class="ev-val" id="evLugar"></div><button type="button" class="ev-cp" onclick="evCopiar(this,'evLugar')">Copiar</button></div>
+  <div class="ev-fila"><div class="ev-lab">Descripción</div><div class="ev-val" id="evDesc"></div><button type="button" class="ev-cp" onclick="evCopiar(this,'evDesc')">Copiar</button></div>
+  <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+    <button class="rv-btn rv-e8" style="flex:1;margin:0;text-align:center" onclick="evHecho()">✓ Ya lo he creado</button>
+    <button class="abtn" style="flex:0 0 auto" onclick="cerrarEventoWa()">Ahora no</button>
   </div>
 </div>
 </div>
@@ -3359,7 +3381,12 @@ function guardarFechaVisita(){
     save();render();actualizarAgendaBadge();
   }
   cerrarModalFecha();
-  if(fecha){ if(idx!==-1&&leads[idx].estado==='E5') BLOQUE_ABIERTO.agenda=_bloqueVisita(leads[idx]); switchTab('agenda'); }
+  if(fecha){
+    if(idx!==-1&&leads[idx].estado==='E5') BLOQUE_ABIERTO.agenda=_bloqueVisita(leads[idx]);
+    switchTab('agenda');
+    // Recién agendado: ofrecer crear el evento en su WhatsApp
+    if(idx!==-1&&leads[idx].estado==='E5'&&leads[idx].tel&&!eventoWaCreado(leads[idx])){ const _id=leads[idx].id; setTimeout(()=>abrirEventoWa(_id),300); }
+  }
 }
 
 function actualizarAgendaBadge(){
@@ -3543,6 +3570,49 @@ function reagendarVisita(id){
   document.getElementById('mfFecha').value='';document.getElementById('mfHora').value='';
   document.getElementById('mfCancelar').textContent='Dejar pendiente de reagendar';
 }
+// ---- Evento de WhatsApp para la visita (WhatsApp no deja crearlo desde fuera:
+// abrimos su chat y dejamos los datos listos para copiar y pegar) ----
+var EVENTO_WA={
+  nombre:'Clase de prueba Codek',
+  lugar:'CODEK Training (dentro del Padel Hangar, zona industrial de Alcobendas)',
+  desc:'Trae ropa cómoda y una botella de agua 💪 Si al final no puedes venir, avísanos por aquí y lo cambiamos.'
+};
+var EV_ID=null;
+function _claveVisita(l){ return (l.fechaVisita||'')+' '+String(l.horaVisita||'').slice(0,5); }
+function eventoWaCreado(l){ return !!l.fechaVisita && l.eventoWa===_claveVisita(l); }
+function abrirEventoWa(id){
+  const l=leads.find(x=>x.id===id); if(!l||!l.fechaVisita) return;
+  EV_ID=id;
+  const f=new Date(l.fechaVisita+'T12:00:00');
+  const dias=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
+  const meses=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+  const hora=String(l.horaVisita||'').slice(0,5);
+  document.getElementById('evTitulo').textContent='📅 Evento de WhatsApp · '+(l.nombre||l.tel||'');
+  document.getElementById('evNombre').textContent=EVENTO_WA.nombre;
+  document.getElementById('evCuando').textContent=dias[f.getDay()]+' '+f.getDate()+' de '+meses[f.getMonth()]+(hora?' · '+hora+'h':' · (sin hora)');
+  document.getElementById('evLugar').textContent=EVENTO_WA.lugar;
+  document.getElementById('evDesc').textContent=EVENTO_WA.desc;
+  const a=document.getElementById('evAbrir'); const url=waUrl(l.tel,'');
+  if(url){a.href=url;a.style.display='block';}else{a.removeAttribute('href');a.style.display='none';}
+  document.querySelectorAll('#modalEventoWa .ev-cp').forEach(b=>{b.classList.remove('ok');b.textContent='Copiar';});
+  document.getElementById('modalEventoWa').classList.add('open');
+}
+function cerrarEventoWa(){ document.getElementById('modalEventoWa').classList.remove('open'); EV_ID=null; }
+function evCopiar(btn,idTxt){
+  const txt=document.getElementById(idTxt).textContent;
+  const fin=()=>{document.querySelectorAll('#modalEventoWa .ev-cp').forEach(b=>{b.classList.remove('ok');b.textContent='Copiar';});btn.classList.add('ok');btn.textContent='Copiado ✓';};
+  if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(txt).then(fin,()=>{_copiaVieja(txt);fin();});}
+  else{_copiaVieja(txt);fin();}
+}
+function _copiaVieja(txt){
+  const ta=document.createElement('textarea');ta.value=txt;ta.style.cssText='position:fixed;left:-9999px;top:-9999px';
+  document.body.appendChild(ta);ta.select();try{document.execCommand('copy');}catch(e){}document.body.removeChild(ta);
+}
+function evHecho(){
+  const l=leads.find(x=>x.id===EV_ID);
+  if(l){ l.eventoWa=_claveVisita(l); l.nota=(l.nota?l.nota+'\n':'')+'📅 Evento de WhatsApp enviado ('+_txtVisita(l)+')'; save(); renderAgenda(); }
+  cerrarEventoWa();
+}
 function waReagendar(l){
   const nom=l.nombre?l.nombre.split(' ')[0]:'';
   return waUrl(l.tel,'Hola'+(nom?' '+nom:'')+'! 😊 Te escribimos desde CODEK Training. ¿Buscamos otro día para tu visita? Dime qué día y hora te viene bien y te la reservo 💪');
@@ -3640,7 +3710,7 @@ function renderAgenda(){
           ?'<div class="vis-acc"><button class="vis-reag" onclick="reagendarVisita(\''+l.id+'\')">📅 Poner nueva visita</button>'
             +(!(l.proxTipo==='mensaje'&&l.proxFecha&&msgEnviado(l))?'<button class="vis-conf" onclick="abrirMsgReagendar(\''+l.id+'\')">'+((l.proxTipo==='mensaje'&&l.proxFecha)?'✏️ Cambiar mensaje':'💬 Programar mensaje')+'</button>':'')
             +(waReag?'<a class="vis-wa" href="'+waReag+'" target="_blank">💬 WhatsApp para reagendar</a>':'')+waBtn+'</div>'
-          :'<div class="vis-acc">'+confBtn+'<button class="vis-no" onclick="abrirResVisita(\''+l.id+'\',3,true)" title="Te ha avisado de que no puede venir">🚫 No va a venir</button>'+waBtn+'</div>');
+          :'<div class="vis-acc">'+confBtn+(l.tel?'<button class="vis-conf'+(eventoWaCreado(l)?' on':'')+'" onclick="abrirEventoWa(\''+l.id+'\')" title="Crear el evento de la visita en su WhatsApp">'+(eventoWaCreado(l)?'📅 Evento enviado':'📅 Evento WhatsApp')+'</button>':'')+'<button class="vis-no" onclick="abrirResVisita(\''+l.id+'\',3,true)" title="Te ha avisado de que no puede venir">🚫 No va a venir</button>'+waBtn+'</div>');
       const card=document.createElement('div');
       card.className=cardClass;
       card.id='viscard-'+l.id;
