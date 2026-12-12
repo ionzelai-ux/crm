@@ -2409,7 +2409,7 @@ function actualizarBadge(){
   const hoy=hoyISO();
   const n=leads.filter(function(l){return l.proxFecha&&l.proxTipo!=='mensaje'&&l.proxFecha<=hoy;}).length;
   const b=document.getElementById('callBadge');if(b){b.style.display=n>0?'inline':'none';b.textContent=n;}
-  const m=leads.filter(mensajeParaHoy).length;
+  const m=leads.filter(mensajeParaHoy).length+recordatoriosVisita().filter(function(r){return !r.env&&r.fecha===hoy;}).length;
   const bm=document.getElementById('msgBadge');if(bm){bm.style.display=m>0?'inline':'none';bm.textContent=m;bm.title=m+' mensaje'+(m!==1?'s':'')+' para mandar hoy';}
 }
 // ==================== FICHAS HOY / PASADAS / PRÓXIMAS ====================
@@ -2478,6 +2478,83 @@ function msgEnviado(l){
   return String(l.mensajeEnviadoEn).slice(0,10)>=String(l.proxFecha||'').slice(0,10);
 }
 function mensajeParaHoy(l){return l.proxTipo==='mensaje'&&l.proxFecha===hoyISO()&&!msgEnviado(l);}
+
+// ---- Recordatorios de visita (salen solos en Mensajes) ----
+// r3 = 3 días antes (recordatorio + redes). Si no se manda ese día, sigue saliendo hasta la víspera.
+// r1 = la víspera (pedir que confirme). Solo ese día.
+// No salen si la visita se puso cuando ya estaba dentro de ese plazo (visitaFijadaEn).
+var REDES_CODEK='https://www.instagram.com/codektraining/';
+function recordatoriosVisita(){
+  var out=[], hoy=hoyISO(), ahora=new Date();
+  leads.forEach(function(l){
+    if(l.estado!=='E5'||!l.fechaVisita||!l.tel||visitaYaPaso(l,ahora))return;
+    var V=String(l.fechaVisita).slice(0,10), clave=_claveVisita(l), fij=String(l.visitaFijadaEn||'');
+    var d3=sumarDias(V,-3), d1=sumarDias(V,-1);
+    var e3=l.recordatorio3===clave;
+    if(!(fij&&fij>=d3)&&hoy<d1) out.push({rec:'r3',l:l,fecha:(!e3&&d3<hoy?hoy:d3),env:e3});
+    if(!(fij&&fij>=d1)&&hoy<=d1) out.push({rec:'r1',l:l,fecha:d1,env:l.recordatorio1===clave});
+  });
+  return out;
+}
+function textoRecordatorio(r){
+  var l=r.l, nom=l.nombre?' '+String(l.nombre).trim().split(' ')[0]:'';
+  var f=new Date(l.fechaVisita+'T12:00:00');
+  var dia=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'][f.getDay()]+' '+f.getDate()+'/'+(f.getMonth()+1);
+  var hora=String(l.horaVisita||'').slice(0,5);
+  var cuando=dia+(hora?' a las '+hora:'');
+  if(r.rec==='r3') return '¡Hola'+nom+'! 😊 Te recordamos que el '+cuando+' tienes tu clase de prueba en CODEK Training (dentro del Padel Hangar, zona industrial de Alcobendas). ¡Tenemos muchas ganas de conocerte! 💪\n\nMientras tanto, síguenos en Instagram para ver nuestros entrenamientos, propuestas y el día a día del centro 👉 '+REDES_CODEK;
+  return '¡Hola'+nom+'! Te recordamos que mañana, '+cuando+', tienes tu clase de prueba en CODEK Training. Trae ropa cómoda y una botella de agua 💧\n\n¿Nos confirmas que vienes? Si te ha surgido algo, dínoslo y lo cambiamos sin problema. ¡Hasta mañana! 💪';
+}
+function _recPorId(id,rec){ return recordatoriosVisita().filter(function(r){return r.l.id===id&&r.rec===rec;})[0]; }
+function marcarRecordatorio(id,rec,abrirWa){
+  var r=_recPorId(id,rec); if(!r)return;
+  if(abrirWa){
+    var u=waUrl(r.l.tel,textoRecordatorio(r));
+    if(!u){alert('Este lead no tiene un teléfono válido para WhatsApp. Edítalo para corregir el número.');return;}
+    window.open(u,'_blank');
+  }
+  var l=r.l;
+  if(rec==='r3') l.recordatorio3=_claveVisita(l); else l.recordatorio1=_claveVisita(l);
+  l.ultimoContacto=hoyISO();
+  l.nota=(l.nota?l.nota+'\n':'')+(rec==='r3'?'🔔 Recordatorio de visita (3 días antes) enviado':'🔔 Recordatorio de la víspera enviado (pide confirmar)');
+  save();renderMensajes();actualizarBadge();
+}
+function confirmarDesdeRec(id){
+  var l=leads.find(function(x){return x.id===id;}); if(!l)return;
+  if(!asistenciaConfirmada(l)) toggleConfirmada(id);
+  renderMensajes();
+}
+function tarjetaRecordatorio(r){
+  var l=r.l, tel=l.tel||'', wa=normTel(tel);
+  var ini=(l.nombre||l.tel||'?').slice(0,2).toUpperCase();
+  var falta=Math.round((new Date(l.fechaVisita+'T12:00:00')-new Date(r.fecha+'T12:00:00'))/86400000);
+  var titulo=r.rec==='r3'?'🔔 Recordatorio · faltan '+falta+' días':'🔔 Recordatorio · la visita es mañana';
+  var conf=asistenciaConfirmada(l);
+  var acciones=r.env
+    ?(r.rec==='r1'?(conf?'<span class="ag-bmsg-enviado">✅ Ha confirmado</span>':'<button class="cbtn cbtn-resp" onclick="confirmarDesdeRec(\''+l.id+'\')">✅ Ha confirmado</button>'):'')
+    :'<button class="cbtn cbtn-sug" onclick="marcarRecordatorio(\''+l.id+'\',\''+r.rec+'\',true)">💬 Mandar el recordatorio por WhatsApp</button>'
+      +'<button class="cbtn cbtn-enviar" onclick="marcarRecordatorio(\''+l.id+'\',\''+r.rec+'\',false)">📤 Marcar enviado</button>';
+  var card=document.createElement('div');
+  card.className='call-card'+(r.env?' msg-enviado':'');
+  card.id='agrec-'+r.rec+'-'+l.id;
+  card.innerHTML=
+    '<div class="call-top">'
+      +'<div class="call-avatar">'+ini+'</div>'
+      +'<div class="call-info">'
+        +'<div class="call-name">'+estrellaFav(l)+'<span class="ficha-link" onclick="abrirFicha(\''+l.id+'\')">'+(l.nombre||'Sin nombre')+'</span>'+chipDuo(l)+'</div>'
+        +'<div><span class="ag-badge ag-bmsg">'+titulo+'</span>'+(r.env?'<span class="ag-bmsg-enviado">📤 Enviado</span>':'')+'</div>'
+      +'</div>'
+    +'</div>'
+    +'<div class="ag-tema">📅 Visita: '+_txtVisita(l)+(conf?' · ✅ confirmada':'')+'</div>'
+    +(r.env?'':'<div class="ag-sugerido">'+escH(textoRecordatorio(r))+'</div>')
+    +(wa?'<a class="call-llamar" href="tel:+'+wa+'">📞 Llamar — '+tel+'</a>':'')
+    +'<div class="call-res">'+acciones
+      +'<button class="cbtn cbtn-wa" onclick="abrirMsgModal(\''+l.id+'\')">WhatsApp</button>'
+      +'<button class="cbtn" onclick="abrirFicha(\''+l.id+'\')">👤 Ficha</button>'
+    +'</div>';
+  return card;
+}
+function _itemEnviado(x){ return x.rec ? x.env : msgEnviado(x); }
 function _cabeceraDiaMsg(iso,hoy,arr){
   var d=new Date(iso+'T12:00:00');
   var dias=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
@@ -2486,7 +2563,7 @@ function _cabeceraDiaMsg(iso,hoy,arr){
   if(iso===hoy){cls+=' hoy';tag='<span class="msg-dia-tag">HOY</span>';}
   else if(iso===sumarDias(hoy,1)){cls+=' man';tag='<span class="msg-dia-tag">MAÑANA</span>';}
   else if(iso<hoy){cls+=' pas';tag='<span class="msg-dia-tag">YA PASÓ</span>';}
-  var pend=arr.filter(function(l){return !msgEnviado(l);}).length, env=arr.length-pend;
+  var pend=arr.filter(function(l){return !_itemEnviado(l);}).length, env=arr.length-pend;
   return '<div class="'+cls+'"><span class="msg-dia-sem">'+dias[d.getDay()]+'</span><span class="msg-dia-num">'+d.getDate()+'</span><span class="msg-dia-mes">'+meses[d.getMonth()]+'</span>'+tag
     +'<span class="msg-dia-cnt">'+(pend?pend+' por mandar':'')+(pend&&env?' · ':'')+(env?env+' enviado'+(env!==1?'s':''):'')+'</span></div>';
 }
@@ -2496,6 +2573,9 @@ function renderMensajes(){
   var q=(document.getElementById('search').value||'').toLowerCase();
   var msgs=leads.filter(function(l){return l.proxTipo==='mensaje'&&l.proxFecha&&pasaDuo(l)&&pasaFav(l);});
   if(q)msgs=msgs.filter(function(l){return (l.nombre||'').toLowerCase().indexOf(q)>=0||(l.tel||'').indexOf(q)>=0;});
+  // Recordatorios de visita: van mezclados con los mensajes, en su día
+  var recs=recordatoriosVisita().filter(function(r){var l=r.l;return pasaDuo(l)&&pasaFav(l)&&(!q||(l.nombre||'').toLowerCase().indexOf(q)>=0||(l.tel||'').indexOf(q)>=0);});
+  msgs=msgs.concat(recs);
   lista.innerHTML='';
   if(!msgs.length){
     lista.innerHTML=(q||FILTRO_DUO||FILTRO_FAV)
@@ -2506,7 +2586,7 @@ function renderMensajes(){
   // Un bloque por día, cada mensaje en el día para el que estaba, repartidos en tres fichas:
   // HOY · PASADOS (el más reciente primero) · PRÓXIMOS (el más cercano primero)
   var mapa={};
-  msgs.forEach(function(l){var f=String(l.proxFecha).slice(0,10);(mapa[f]=mapa[f]||[]).push(l);});
+  msgs.forEach(function(l){var f=String(l.rec?l.fecha:l.proxFecha).slice(0,10);(mapa[f]=mapa[f]||[]).push(l);});
   var ks=Object.keys(mapa);
   var dHoy=ks.filter(function(d){return d===hoy;});
   var dPas=ks.filter(function(d){return d<hoy;}).sort().reverse();
@@ -2516,17 +2596,20 @@ function renderMensajes(){
       lista_dias.forEach(function(iso){
         var arr=mapa[iso]||[];
         // Dentro del día: primero los que hay que mandar, luego los ya enviados
-        arr.sort(function(a,b){return (msgEnviado(a)?1:0)-(msgEnviado(b)?1:0);});
+        arr.sort(function(a,b){return (_itemEnviado(a)?1:0)-(_itemEnviado(b)?1:0);});
         var sec=document.createElement('div');
         sec.className='call-group';
         sec.innerHTML=_cabeceraDiaMsg(iso,hoy,arr);
-        arr.forEach(function(l){var c=tarjetaAgenda(l,'msgdia');if(msgEnviado(l))c.classList.add('msg-enviado');sec.appendChild(c);});
+        arr.forEach(function(l){
+          if(l.rec){sec.appendChild(tarjetaRecordatorio(l));return;}
+          var c=tarjetaAgenda(l,'msgdia');if(msgEnviado(l))c.classList.add('msg-enviado');sec.appendChild(c);
+        });
         dest.appendChild(sec);
       });
     };
   }
   function cuenta(ds){return ds.reduce(function(n,d){return n+mapa[d].length;},0);}
-  function porMandar(ds){return ds.reduce(function(n,d){return n+mapa[d].filter(function(l){return !msgEnviado(l);}).length;},0);}
+  function porMandar(ds){return ds.reduce(function(n,d){return n+mapa[d].filter(function(l){return !_itemEnviado(l);}).length;},0);}
   var nHoy=cuenta(dHoy), pHoy=porMandar(dHoy), nPas=cuenta(dPas), pPas=porMandar(dPas);
   pintarBloques(lista,'mensajes',[
     {k:'hoy',titulo:'HOY',n:nHoy,sub:nHoy?(pHoy?pHoy+' por mandar':'todos enviados ✓'):'para mandar hoy',pinta:pintaDias(dHoy),vacio:'Hoy no te toca mandar ningún mensaje. 👌'},
@@ -3368,6 +3451,8 @@ function guardarFechaVisita(){
   const hora=document.getElementById('mfHora').value;
   const idx=leads.findIndex(l=>l.id===pendingE5Id);
   if(idx!==-1){
+    // Cuándo se puso esta visita: si ya falta poco, no salen los recordatorios de antes
+    if(fecha&&(fecha!==leads[idx].fechaVisita||(hora&&hora!==leads[idx].horaVisita)))leads[idx].visitaFijadaEn=hoyISO();
     if(fecha)leads[idx].fechaVisita=fecha;
     if(hora)leads[idx].horaVisita=hora;
     if(fecha&&REAG_ID===pendingE5Id&&leads[idx].estado==='E5.1'){
