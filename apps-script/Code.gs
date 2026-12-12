@@ -111,7 +111,8 @@ var ENTRENADORES_INICIALES = [
   { id: 't4', nombre: 'Edu',      pin: '',       activo: true },
   { id: 't5', nombre: 'Virginia', pin: '', activo: true },
   { id: 't6', nombre: 'Alvarez',  pin: '',   activo: true },
-  { id: 't7', nombre: 'Rubén',    pin: '',    activo: true }  // alta 2026-11-18 (puesto a mano en la hoja)
+  { id: 't7', nombre: 'Rubén',    pin: '',    activo: true }, // alta 2026-11-18 (puesto a mano en la hoja)
+  { id: 't8', nombre: 'Andrea',   pin: '',    activo: true }  // alta 2026-12-12, comercial (puesto a mano en la hoja)
 ];
 
 // ============================================================
