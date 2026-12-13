@@ -1,4 +1,4 @@
-/*** CODEK CRM - Conector de sincronizacion en la nube (v31) ***/
+/*** CODEK CRM - Conector de sincronizacion en la nube (v32) ***/
 /*** v6 anade soporte de EQUIPO: entrenadores, asignaciones, partes. ***/
 /*** v7: los leads que el CRM envía con _borrado:true se eliminan de verdad. ***/
 /*** v8: BOLSA de leads. Jon marca leads con enBolsa; los entrenadores los cogen
@@ -78,6 +78,8 @@
 /*** v31: LEADS DE META SIN MAKE. importarLeadsMeta() (disparador cada 5 min) pide a Meta los leads
     nuevos de todos los formularios activos de la página y los mete con anadirLead. Si Meta corta la
     conexión llega un correo a PROMO_AVISO. Se pone en marcha con configurarLeadsMeta(). ***/
+/*** v32: si alguien que ya está en el CRM vuelve a rellenar un formulario de Meta, se apunta en su
+    nota y, si su ficha estaba parada (Antiguo, E3, E6, E9), vuelve a E0 (leadRepetidoMeta_). ***/
 /*** Pega este codigo COMPLETO en Apps Script (sustituye lo anterior). ***/
 
 var TOKEN = 'codek-9fK2mP7qX4';   // PÚBLICO: está en las webs. No da acceso a los leads.
@@ -1878,6 +1880,8 @@ function anadirLead(lead){
           actualizarLeadEnSheet_(ex);
           return {ok:true, duplicado:true, completado:true};
         }
+        // v32: si la persona vuelve a rellenar un formulario de Meta tiempo después, no se ignora.
+        if(lead.creadoMeta) return leadRepetidoMeta_(ex, lead);
         return {ok:true, duplicado:true};
       }
     }
@@ -1893,6 +1897,43 @@ function anadirLead(lead){
   });
   actualizarLeadEnSheet_(leads[leads.length-1]); // OPTIMIZACIÓN: solo añadir una fila
   return {ok:true, anadido:true};
+}
+
+// v32: alguien que ya estaba en el CRM vuelve a rellenar un formulario de Meta.
+// - Si es el mismo envío que ya se metió (misma id de Meta, o la ficha se creó a menos de
+//   7 días de ese envío, p. ej. importado a mano), no se hace nada.
+// - Si su ficha estaba parada (Antiguo, No contesta, Ha visitado, Basura) vuelve a E0 Nuevo lead
+//   y sube arriba (fechaGestion = hoy) para que se le llame.
+// - Si está en una gestión en curso o es cliente, no se le cambia el estado.
+// En los dos últimos casos se apunta en la nota.
+var META_ESTADOS_REABRIR = {ANT: 'Antiguo', E3: 'E3 No contesta', E6: 'E6 Ha visitado', E9: 'E9 Basura'};
+var META_DIAS_MISMO_ENVIO = 7;
+
+function leadRepetidoMeta_(ex, lead){
+  if(String(ex.id) === String(lead.id)) return {ok:true, duplicado:true};
+  var tMeta = new Date(lead.creadoMeta).getTime();
+  var tEx = new Date(ex.creadoEn || 0).getTime();
+  if(tMeta && tEx && Math.abs(tMeta - tEx) < META_DIAS_MISMO_ENVIO * 86400000) return {ok:true, duplicado:true};
+
+  var form = lead.formulario || 'Meta';
+  var antes = ex.estado || '';
+  var reabrir = META_ESTADOS_REABRIR.hasOwnProperty(antes);
+  var linea = '🔁 Ha vuelto a rellenar el formulario de Meta «' + form + '» · ' + fechaHoraMadrid();
+  if(reabrir){
+    linea += ' · estaba en ' + META_ESTADOS_REABRIR[antes] + ' → vuelve a E0';
+    ex.estado = 'E0';
+    ex.fechaGestion = hoyMadrid();
+    ex.proxFecha = ''; ex.proxTipo = ''; ex.proxFranja = ''; ex.proxHora = ''; ex.proxNota = '';
+    ex.rezagado = false; ex.llamadasHechas = 0; ex.mensajeEnviadoEn = '';
+    ex.llamar = false; ex.llamarResultado = '';
+  }
+  ex.nota = (ex.nota ? ex.nota + '\n' : '') + linea;
+  ex.repiteFormulario = hoyMadrid();
+  if(!ex.nombre && lead.nombre) ex.nombre = lead.nombre;
+  if(!ex.mail && lead.mail) ex.mail = lead.mail;
+  if((!ex.interes || ex.interes === 'Sin definir') && lead.interes && lead.interes !== 'Sin definir') ex.interes = lead.interes;
+  actualizarLeadEnSheet_(ex);
+  return {ok:true, duplicado:true, repetido:true, reabierto:reabrir};
 }
 
 // ============================================================
@@ -1963,7 +2004,8 @@ function leadDesdeMeta_(m, formNombre){
     id: 'meta_' + m.id,
     nombre: nombre, tel: c.tel || '', mail: c.mail || '',
     procedencia: 'Ads', interes: interesDesdeFormulario_(formNombre) || 'Sin definir',
-    estado: 'E0', nota: '📥 Formulario de Meta: ' + formNombre
+    estado: 'E0', nota: '📥 Formulario de Meta: ' + formNombre,
+    creadoMeta: m.created_time || '', formulario: formNombre
   };
 }
 
@@ -1973,7 +2015,7 @@ function importarLeadsMeta(){
   if(!token){ console.log('Falta META_PAGE_TOKEN: ejecuta configurarLeadsMeta().'); return; }
   var lock = LockService.getScriptLock();
   try{ lock.waitLock(20000); }catch(e){ console.log('Ocupado, lo intento en la próxima vuelta.'); return; }
-  var res = {formularios: 0, vistos: 0, anadidos: 0, duplicados: 0, completados: 0};
+  var res = {formularios: 0, vistos: 0, anadidos: 0, duplicados: 0, completados: 0, repetidos: 0, reabiertos: 0};
   try{
     var desde = Number(props.getProperty('META_DESDE')) ||
                 Math.floor(Date.now() / 1000) - META_DIAS_INICIO * 86400;
@@ -1994,6 +2036,7 @@ function importarLeadsMeta(){
       res.vistos++;
       if(r.anadido) res.anadidos++;
       else if(r.completado) res.completados++;
+      else if(r.repetido){ res.repetidos++; if(r.reabierto) res.reabiertos++; }
       else if(r.duplicado) res.duplicados++;
       var t = Math.floor(new Date(x.m.created_time).getTime() / 1000);
       if(t > hasta) hasta = t;
