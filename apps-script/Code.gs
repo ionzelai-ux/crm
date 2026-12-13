@@ -1,4 +1,4 @@
-/*** CODEK CRM - Conector de sincronizacion en la nube (v30) ***/
+/*** CODEK CRM - Conector de sincronizacion en la nube (v31) ***/
 /*** v6 anade soporte de EQUIPO: entrenadores, asignaciones, partes. ***/
 /*** v7: los leads que el CRM envía con _borrado:true se eliminan de verdad. ***/
 /*** v8: BOLSA de leads. Jon marca leads con enBolsa; los entrenadores los cogen
@@ -75,6 +75,9 @@
     y cuando llega el de Meta se le completan nombre y correo. Pasos: prefiere (reservar/llamar),
     franja (si quiere llamada), entrena y busca (cambia el interés). La reserva va por action=reservar
     con origen "Anuncio Meta". Cada paso queda también en la pestaña "Landing prueba" (embudo). ***/
+/*** v31: LEADS DE META SIN MAKE. importarLeadsMeta() (disparador cada 5 min) pide a Meta los leads
+    nuevos de todos los formularios activos de la página y los mete con anadirLead. Si Meta corta la
+    conexión llega un correo a PROMO_AVISO. Se pone en marcha con configurarLeadsMeta(). ***/
 /*** Pega este codigo COMPLETO en Apps Script (sustituye lo anterior). ***/
 
 var TOKEN = 'codek-9fK2mP7qX4';   // PÚBLICO: está en las webs. No da acceso a los leads.
@@ -1890,6 +1893,176 @@ function anadirLead(lead){
   });
   actualizarLeadEnSheet_(leads[leads.length-1]); // OPTIMIZACIÓN: solo añadir una fila
   return {ok:true, anadido:true};
+}
+
+// ============================================================
+//   LEADS DE META SIN MAKE (v31)
+// ============================================================
+// Cada 5 minutos importarLeadsMeta() pide a Meta los leads nuevos de TODOS los formularios
+// activos de la página y los mete con anadirLead (mismo camino que usaba Make: no duplica
+// teléfonos y completa las fichas que creó antes la landing). Si Meta corta la conexión,
+// llega un correo a PROMO_AVISO (como mucho uno al día).
+// Puesta en marcha (una vez): en Apps Script → Configuración del proyecto → Propiedades del
+// script, añade META_USER_TOKEN con el token de usuario de larga duración y ejecuta
+// configurarLeadsMeta(). Esa función lo cambia por el token de la página (no caduca),
+// borra el de usuario, crea el disparador de cada 5 minutos y hace una primera importación.
+var META_GRAPH = 'https://graph.facebook.com/v27.0/';
+var META_PAGE_ID = '946882885171812';   // CODEK Training (Alcobendas)
+var META_CADA_MIN = 5;
+var META_DIAS_INICIO = 2;               // la primera vez trae los de los últimos 2 días
+
+function metaGet_(ruta, params, token){
+  var q = Object.keys(params || {}).map(function(k){
+    return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]);
+  });
+  q.push('access_token=' + encodeURIComponent(token));
+  var url = /^https:/.test(ruta) ? ruta : META_GRAPH + ruta + '?' + q.join('&');
+  var r = UrlFetchApp.fetch(url, {muteHttpExceptions: true});
+  var j = {};
+  try{ j = JSON.parse(r.getContentText()); }catch(e){}
+  if(r.getResponseCode() !== 200 || j.error){
+    var er = j.error || {};
+    throw new Error('Meta ' + r.getResponseCode() + (er.code ? ' (código ' + er.code + ')' : '') + ': ' + (er.message || r.getContentText().slice(0, 200)));
+  }
+  return j;
+}
+
+// Todas las páginas de resultados de una consulta (Meta da 100 como mucho por página).
+function metaTodo_(ruta, params, token){
+  var out = [], j = metaGet_(ruta, params, token), vueltas = 0;
+  while(true){
+    out = out.concat(j.data || []);
+    if(!j.paging || !j.paging.next || ++vueltas > 20) break;
+    j = metaGet_(j.paging.next, null, token);
+  }
+  return out;
+}
+
+// Mismo criterio que la importación de archivos del CRM (interesDesdeFormulario en index.html).
+function interesDesdeFormulario_(f){
+  var t = String(f || '').toUpperCase();
+  if(/(^|[^A-Z])PT([^A-Z]|$)|PERSONAL/.test(t)) return 'Entrenamiento personal';
+  if(/GYM|CLASES|DIRIGID/.test(t)) return 'Clases dirigidas';
+  return '';
+}
+
+function leadDesdeMeta_(m, formNombre){
+  var c = {};
+  (m.field_data || []).forEach(function(f){
+    var k = String(f.name || '').toLowerCase();
+    var v = String((f.values || [])[0] || '').trim();
+    if(!v) return;
+    if(!c.nombre && /full_name|nombre_completo|^nombre$|^name$/.test(k)) c.nombre = v;
+    else if(!c.first && /first_name/.test(k)) c.first = v;
+    else if(!c.last && /last_name|apellido/.test(k)) c.last = v;
+    else if(!c.tel && /phone|tel|movil|móvil/.test(k)) c.tel = v;
+    else if(!c.mail && /email|correo/.test(k)) c.mail = v;
+  });
+  var nombre = c.nombre || [c.first, c.last].filter(Boolean).join(' ');
+  return {
+    id: 'meta_' + m.id,
+    nombre: nombre, tel: c.tel || '', mail: c.mail || '',
+    procedencia: 'Ads', interes: interesDesdeFormulario_(formNombre) || 'Sin definir',
+    estado: 'E0', nota: '📥 Formulario de Meta: ' + formNombre
+  };
+}
+
+function importarLeadsMeta(){
+  var props = PropertiesService.getScriptProperties();
+  var token = props.getProperty('META_PAGE_TOKEN');
+  if(!token){ console.log('Falta META_PAGE_TOKEN: ejecuta configurarLeadsMeta().'); return; }
+  var lock = LockService.getScriptLock();
+  try{ lock.waitLock(20000); }catch(e){ console.log('Ocupado, lo intento en la próxima vuelta.'); return; }
+  var res = {formularios: 0, vistos: 0, anadidos: 0, duplicados: 0, completados: 0};
+  try{
+    var desde = Number(props.getProperty('META_DESDE')) ||
+                Math.floor(Date.now() / 1000) - META_DIAS_INICIO * 86400;
+    var hasta = desde;
+    var forms = metaTodo_(META_PAGE_ID + '/leadgen_forms', {fields: 'id,name,status', limit: 100}, token)
+                  .filter(function(f){ return f.status === 'ACTIVE'; });
+    res.formularios = forms.length;
+    var nuevos = [];
+    forms.forEach(function(f){
+      var filtro = JSON.stringify([{field: 'time_created', operator: 'GREATER_THAN', value: desde}]);
+      metaTodo_(f.id + '/leads', {fields: 'id,created_time,field_data', filtering: filtro, limit: 100}, token)
+        .forEach(function(m){ nuevos.push({m: m, form: f.name}); });
+    });
+    // Del más antiguo al más nuevo, para que el CRM los guarde en orden de llegada.
+    nuevos.sort(function(a, b){ return new Date(a.m.created_time) - new Date(b.m.created_time); });
+    nuevos.forEach(function(x){
+      var r = anadirLead(leadDesdeMeta_(x.m, x.form));
+      res.vistos++;
+      if(r.anadido) res.anadidos++;
+      else if(r.completado) res.completados++;
+      else if(r.duplicado) res.duplicados++;
+      var t = Math.floor(new Date(x.m.created_time).getTime() / 1000);
+      if(t > hasta) hasta = t;
+    });
+    props.setProperty('META_DESDE', String(hasta));
+    props.setProperty('META_ULTIMA_OK', new Date().toISOString());
+    props.deleteProperty('META_AVISO_FECHA');
+  }catch(err){
+    res.error = String(err && err.message || err);
+    avisarFalloMeta_(res.error);
+  }finally{
+    lock.releaseLock();
+  }
+  console.log(JSON.stringify(res));
+  return res;
+}
+
+// Un correo al día como mucho mientras siga fallando.
+function avisarFalloMeta_(msg){
+  var props = PropertiesService.getScriptProperties();
+  var hoy = hoyMadrid();
+  if(props.getProperty('META_AVISO_FECHA') === hoy) return;
+  props.setProperty('META_AVISO_FECHA', hoy);
+  var caducado = /código 190|OAuth|session|token/i.test(msg);
+  try{
+    MailApp.sendEmail({to: PROMO_AVISO, name: 'CODEK CRM',
+      subject: '⚠ Los leads de Meta no están entrando en el CRM',
+      body: 'La importación automática de leads de Meta ha fallado.\n\n' + msg + '\n\n' +
+            (caducado
+              ? 'Meta ha anulado la conexión (pasa, por ejemplo, al cambiar la contraseña de Facebook). ' +
+                'Hay que sacar un token nuevo, ponerlo en la propiedad META_USER_TOKEN del Apps Script ' +
+                'y ejecutar configurarLeadsMeta().\n'
+              : 'Se reintenta cada ' + META_CADA_MIN + ' minutos; si mañana sigue fallando, vuelve a llegar este aviso.\n') +
+            '\nMientras tanto, importa los leads a mano desde el Centro de clientes potenciales.\n' +
+            'Última importación correcta: ' + (props.getProperty('META_ULTIMA_OK') || 'ninguna')});
+  }catch(e){ console.log('Aviso de Meta no enviado: ' + e); }
+}
+
+// Ejecutar UNA VEZ en el editor (y otra cada vez que haya que renovar el token).
+function configurarLeadsMeta(){
+  var props = PropertiesService.getScriptProperties();
+  var userToken = String(props.getProperty('META_USER_TOKEN') || '').trim();
+  if(!userToken) throw new Error('Añade primero la propiedad META_USER_TOKEN (Configuración del proyecto → Propiedades del script).');
+  var pagina = metaGet_(META_PAGE_ID, {fields: 'name,access_token'}, userToken);
+  if(!pagina.access_token) throw new Error('Meta no ha dado el token de la página. ¿El token de usuario tiene los permisos pages_show_list, pages_read_engagement, pages_manage_ads, pages_manage_metadata y leads_retrieval?');
+  // Si el de usuario era de larga duración, el de la página no caduca (expires_at = 0).
+  var caduca = 'desconocido';
+  try{
+    var d = metaGet_('debug_token', {input_token: pagina.access_token}, pagina.access_token).data || {};
+    caduca = d.expires_at ? new Date(d.expires_at * 1000).toISOString() : 'nunca';
+  }catch(e){}
+  props.setProperty('META_PAGE_TOKEN', pagina.access_token);
+  props.deleteProperty('META_USER_TOKEN');
+  props.deleteProperty('META_AVISO_FECHA');
+  ScriptApp.getProjectTriggers().forEach(function(t){
+    if(t.getHandlerFunction() === 'importarLeadsMeta') ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('importarLeadsMeta').timeBased().everyMinutes(META_CADA_MIN).create();
+  console.log('Página: ' + pagina.name + ' · el token de la página caduca: ' + caduca);
+  if(caduca !== 'nunca') console.log('OJO: el token caduca. Usa un token de usuario EXTENDIDO (de larga duración) y vuelve a ejecutar esta función.');
+  return importarLeadsMeta();
+}
+
+// Para apagarlo (por ejemplo si se vuelve a usar Make).
+function pararLeadsMeta(){
+  ScriptApp.getProjectTriggers().forEach(function(t){
+    if(t.getHandlerFunction() === 'importarLeadsMeta') ScriptApp.deleteTrigger(t);
+  });
+  console.log('Importación automática de Meta parada.');
 }
 
 // ============================================================
