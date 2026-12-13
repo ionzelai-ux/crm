@@ -78,8 +78,9 @@
 /*** v31: LEADS DE META SIN MAKE. importarLeadsMeta() (disparador cada 5 min) pide a Meta los leads
     nuevos de todos los formularios activos de la página y los mete con anadirLead. Si Meta corta la
     conexión llega un correo a PROMO_AVISO. Se pone en marcha con configurarLeadsMeta(). ***/
-/*** v32: si alguien que ya está en el CRM vuelve a rellenar un formulario de Meta, se apunta en su
-    nota y, si su ficha estaba parada (Antiguo, E3, E6, E9), vuelve a E0 (leadRepetidoMeta_). ***/
+/*** v32: si alguien que ya está en el CRM vuelve a rellenar un formulario de Meta, sube arriba
+    (fechaGestion = día del formulario), se apunta en su nota y, si su ficha estaba parada
+    (Antiguo, E3, E6, E9), vuelve a E0 (leadRepetidoMeta_). ***/
 /*** Pega este codigo COMPLETO en Apps Script (sustituye lo anterior). ***/
 
 var TOKEN = 'codek-9fK2mP7qX4';   // PÚBLICO: está en las webs. No da acceso a los leads.
@@ -1902,15 +1903,18 @@ function anadirLead(lead){
 // v32: alguien que ya estaba en el CRM vuelve a rellenar un formulario de Meta.
 // - Si es el mismo envío que ya se metió (misma id de Meta, o la ficha se creó a menos de
 //   7 días de ese envío, p. ej. importado a mano), no se hace nada.
-// - Si su ficha estaba parada (Antiguo, No contesta, Ha visitado, Basura) vuelve a E0 Nuevo lead
-//   y sube arriba (fechaGestion = hoy) para que se le llame.
-// - Si está en una gestión en curso o es cliente, no se le cambia el estado.
-// En los dos últimos casos se apunta en la nota.
+// - Si no, SIEMPRE sube arriba en el CRM (fechaGestion = día en que rellenó el formulario)
+//   y se apunta en la nota, sea cual sea su estado.
+// - Además, si su ficha estaba parada (Antiguo, No contesta, Ha visitado, Basura) vuelve a
+//   E0 Nuevo lead. Si está en una gestión en curso o es cliente, no se le cambia el estado.
 var META_ESTADOS_REABRIR = {ANT: 'Antiguo', E3: 'E3 No contesta', E6: 'E6 Ha visitado', E9: 'E9 Basura'};
 var META_DIAS_MISMO_ENVIO = 7;
 
 function leadRepetidoMeta_(ex, lead){
   if(String(ex.id) === String(lead.id)) return {ok:true, duplicado:true};
+  // Cada envío de Meta se cuenta una sola vez (se guarda su id en la ficha).
+  var vistos = Array.isArray(ex.metaIds) ? ex.metaIds : [];
+  if(vistos.indexOf(String(lead.id)) >= 0) return {ok:true, duplicado:true};
   var tMeta = new Date(lead.creadoMeta).getTime();
   var tEx = new Date(ex.creadoEn || 0).getTime();
   if(tMeta && tEx && Math.abs(tMeta - tEx) < META_DIAS_MISMO_ENVIO * 86400000) return {ok:true, duplicado:true};
@@ -1918,17 +1922,22 @@ function leadRepetidoMeta_(ex, lead){
   var form = lead.formulario || 'Meta';
   var antes = ex.estado || '';
   var reabrir = META_ESTADOS_REABRIR.hasOwnProperty(antes);
-  var linea = '🔁 Ha vuelto a rellenar el formulario de Meta «' + form + '» · ' + fechaHoraMadrid();
+  // Siempre sube arriba en el CRM, sea cual sea su estado: fechaGestion = día en que rellenó el formulario.
+  var cuando = tMeta ? new Date(tMeta) : new Date();
+  var diaForm = Utilities.formatDate(cuando, 'Europe/Madrid', 'yyyy-MM-dd');
+  ex.fechaGestion = diaForm;
+  var linea = '🔁 Ha vuelto a rellenar el formulario de Meta «' + form + '» · ' +
+              Utilities.formatDate(cuando, 'Europe/Madrid', 'yyyy-MM-dd HH:mm');
   if(reabrir){
     linea += ' · estaba en ' + META_ESTADOS_REABRIR[antes] + ' → vuelve a E0';
     ex.estado = 'E0';
-    ex.fechaGestion = hoyMadrid();
     ex.proxFecha = ''; ex.proxTipo = ''; ex.proxFranja = ''; ex.proxHora = ''; ex.proxNota = '';
     ex.rezagado = false; ex.llamadasHechas = 0; ex.mensajeEnviadoEn = '';
     ex.llamar = false; ex.llamarResultado = '';
   }
   ex.nota = (ex.nota ? ex.nota + '\n' : '') + linea;
-  ex.repiteFormulario = hoyMadrid();
+  ex.repiteFormulario = diaForm;
+  ex.metaIds = vistos.concat([String(lead.id)]).slice(-20);
   if(!ex.nombre && lead.nombre) ex.nombre = lead.nombre;
   if(!ex.mail && lead.mail) ex.mail = lead.mail;
   if((!ex.interes || ex.interes === 'Sin definir') && lead.interes && lead.interes !== 'Sin definir') ex.interes = lead.interes;
@@ -2027,7 +2036,11 @@ function importarLeadsMeta(){
     forms.forEach(function(f){
       var filtro = JSON.stringify([{field: 'time_created', operator: 'GREATER_THAN', value: desde}]);
       metaTodo_(f.id + '/leads', {fields: 'id,created_time,field_data', filtering: filtro, limit: 100}, token)
-        .forEach(function(m){ nuevos.push({m: m, form: f.name}); });
+        .forEach(function(m){
+          // Meta a veces devuelve otra vez el último lead (el filtro incluye el límite): fuera.
+          if(Math.floor(new Date(m.created_time).getTime() / 1000) <= desde) return;
+          nuevos.push({m: m, form: f.name});
+        });
     });
     // Del más antiguo al más nuevo, para que el CRM los guarde en orden de llegada.
     nuevos.sort(function(a, b){ return new Date(a.m.created_time) - new Date(b.m.created_time); });
