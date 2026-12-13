@@ -81,6 +81,10 @@
 /*** v32: si alguien que ya está en el CRM vuelve a rellenar un formulario de Meta, sube arriba
     (fechaGestion = día del formulario), se apunta en su nota y, si su ficha estaba parada
     (Antiguo, E3, E6, E9), vuelve a E0 (leadRepetidoMeta_). ***/
+/*** v33: si un parte aprobado pide VOLVER A LLAMAR, la llamada sigue con el MISMO entrenador:
+    se le crea una asignación nueva (origen 'seguimiento') para ese día y hora, en vez de quedar
+    solo en la agenda de Jon sin nadie. Al aprobar una corrección se rehace (o se quita) ese
+    seguimiento (seguimientoEntrenador_). Los mensajes y lo que vuelve a la bolsa no cambian. ***/
 /*** Pega este codigo COMPLETO en Apps Script (sustituye lo anterior). ***/
 
 var TOKEN = 'codek-9fK2mP7qX4';   // PÚBLICO: está en las webs. No da acceso a los leads.
@@ -1280,6 +1284,7 @@ function aprobarParte_(data){
       + (P.propuesta_estado ? ' → ' + P.propuesta_estado : '') + (P.nota_entrenador ? ' — ' + P.nota_entrenador : '');
     L.ultimoContacto = hoy;
     actualizarLeadEnSheet_(L);
+    var segC = seguimientoEntrenador_(L, P);   // v33
     var spC = hojaPartes_(), dpC = spC.getDataRange().getValues();
     for(var rc=1;rc<dpC.length;rc++){
       if(String(dpC[rc][0]) === id_parte){
@@ -1289,7 +1294,7 @@ function aprobarParte_(data){
         break;
       }
     }
-    return {ok:true, correccion:true, sugerir_wa: P.sugerir_wa, texto_wa: P.texto_wa, id_lead: P.id_lead, lead: L, vuelve_a_bolsa: false};
+    return {ok:true, correccion:true, sugerir_wa: P.sugerir_wa, texto_wa: P.texto_wa, id_lead: P.id_lead, lead: L, vuelve_a_bolsa: false, seguimiento: segC};
   }
 
   // Contador histórico TOTAL de intentos de llamada (sube siempre, sin importar el resultado)
@@ -1370,9 +1375,42 @@ function aprobarParte_(data){
   for(var rr=1;rr<da.length;rr++){
     if(String(da[rr][0]) === P.id_asignacion){ sa.getRange(rr+1, 5).setValue('completado'); break; }
   }
+  // v33: volver a llamar -> sigue con el mismo entrenador
+  var seg = vuelveABolsa ? null : seguimientoEntrenador_(L, P);
 
   // Devolvemos también el lead actualizado para que el CRM lo aplique sin re-fetch
-  return {ok:true, sugerir_wa: P.sugerir_wa, texto_wa: P.texto_wa, id_lead: P.id_lead, lead: L, vuelve_a_bolsa: vuelveABolsa};
+  return {ok:true, sugerir_wa: P.sugerir_wa, texto_wa: P.texto_wa, id_lead: P.id_lead, lead: L, vuelve_a_bolsa: vuelveABolsa, seguimiento: seg};
+}
+
+// v33: el parte aprobado pide volver a llamar (tipo llamada, con fecha): asignación nueva al
+// MISMO entrenador para ese día (y franja/hora). Antes quita los seguimientos de este lead que
+// sigan sin hacer, para que al corregir un parte no se amontonen (y si la corrección ya no
+// pide llamada, el seguimiento desaparece). Devuelve {id_asignacion, id_entrenador, fecha} o null.
+function seguimientoEntrenador_(L, P){
+  var s = hojaAsignaciones_();
+  var d = s.getDataRange().getValues();
+  for(var r=1;r<d.length;r++){
+    if(String(d[r][1]) === String(L.id) && String(d[r][9]) === 'seguimiento'
+       && ['pendiente','en_curso'].indexOf(String(d[r][4])) >= 0){
+      s.getRange(r+1, 5).setValue('reemplazada');
+    }
+  }
+  var tipo = P.propuesta_prox_tipo || 'llamada';
+  if(!P.propuesta_prox_fecha || tipo !== 'llamada') return null;
+  var ents = readEntrenadores_(), activo = false;
+  for(var i=0;i<ents.length;i++){ if(ents[i].id === P.id_entrenador && ents[i].activo){ activo = true; break; } }
+  if(!activo) return null;
+  var idAsig = crearAsignacion_(L, P.id_entrenador, P.propuesta_prox_nota || '', P.propuesta_prox_fecha, 'seguimiento');
+  var hora = /^\d{2}:\d{2}/.test(String(P.propuesta_prox_hora||'')) ? String(P.propuesta_prox_hora).substring(0,5) : '';
+  var franja = hora ? (parseInt(hora.substring(0,2),10) < 14 ? 'manana' : 'tarde') : '';
+  var d2 = s.getDataRange().getValues();
+  for(var k=d2.length-1;k>=1;k--){
+    if(String(d2[k][0]) === idAsig){
+      s.getRange(k+1, 11, 1, 2).setNumberFormat('@').setValues([[franja, hora]]);
+      break;
+    }
+  }
+  return {id_asignacion:idAsig, id_entrenador:P.id_entrenador, fecha:P.propuesta_prox_fecha, hora:hora};
 }
 
 function rechazarParte_(data){
