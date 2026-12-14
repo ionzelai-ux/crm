@@ -1,4 +1,4 @@
-/*** CODEK CRM - Conector de sincronizacion en la nube (v34) ***/
+/*** CODEK CRM - Conector de sincronizacion en la nube (v35) ***/
 /*** v6 anade soporte de EQUIPO: entrenadores, asignaciones, partes. ***/
 /*** v7: los leads que el CRM envía con _borrado:true se eliminan de verdad. ***/
 /*** v8: BOLSA de leads. Jon marca leads con enBolsa; los entrenadores los cogen
@@ -87,6 +87,8 @@
     seguimiento (seguimientoEntrenador_). Los mensajes y lo que vuelve a la bolsa no cambian. ***/
 /*** v34: el aviso de "los leads de Meta no están entrando" solo llega si lleva más de 60 min
     fallando (META_MIN_AVISO); los cortes cortos de Meta (503) se arreglan solos. ***/
+/*** v35: llega un correo a PROMO_AVISO cuando alguien de la landing del anuncio pide que le
+    llamemos o reserva día y hora (avisarLanding_). ***/
 /*** Pega este codigo COMPLETO en Apps Script (sustituye lo anterior). ***/
 
 var TOKEN = 'codek-9fK2mP7qX4';   // PÚBLICO: está en las webs. No da acceso a los leads.
@@ -1610,6 +1612,8 @@ function reservar(data){
   actualizarLeadDesdeReserva_(data, idReserva, creadoEn);
   if(String(data.origen || '') === ORIGEN_LANDING){
     try{ apuntarLanding_('', 'reserva', data.fecha + ' ' + data.hora, soloDigitos_(data.tel).slice(-9)); }catch(err){}
+    avisarLanding_((data.tipo === 'prueba' ? '📅 Ha reservado CLASE DE PRUEBA' : '📞 Ha reservado LLAMADA') +
+                   ' el ' + data.fecha + ' a las ' + data.hora, data);
   }
   return {ok:true, id_reserva:idReserva, fecha:data.fecha, hora:data.hora, tipo:data.tipo};
 }
@@ -2225,7 +2229,23 @@ function pasoLanding_(p){
   if(paso !== 'telefono') l.ultimoContacto = hoy;
   actualizarLeadEnSheet_(l);
   apuntarLanding_(visitante, paso, valor, t9);
+  if(paso === 'prefiere' && valor === 'llamar' && antes !== valor) avisarLanding_('📞 Pide que le llamemos', l);
   return {ok:true, nuevo: idx < 0};
+}
+
+// v35: correo a Jon cuando alguien de la landing del anuncio pide llamada o reserva día y hora.
+// Si falla el correo no rompe nada: el lead ya está guardado en el CRM.
+function avisarLanding_(que, p){
+  try{
+    var t9 = soloDigitos_(p.tel).slice(-9);
+    MailApp.sendEmail({to: PROMO_AVISO, name: 'CODEK CRM',
+      subject: que + ' · ' + (p.nombre || t9 || 'landing del anuncio'),
+      body: que + ' desde la landing del anuncio (codektraining.es/prueba).\n\n' +
+            'Nombre: ' + (p.nombre || '-') + '\n' +
+            'Teléfono: ' + (t9 || '-') + (t9.length === 9 ? '  ·  WhatsApp: https://wa.me/34' + t9 : '') + '\n' +
+            'Email: ' + (p.mail || '-') + '\n\n' +
+            'Ya está en el CRM con su estado y la nota actualizados.'});
+  }catch(err){ console.log('Aviso de la landing no enviado: ' + err); }
 }
 
 // Pestaña "Landing prueba": una fila por paso, para ver dónde se queda la gente.
