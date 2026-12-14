@@ -406,6 +406,10 @@ tr:hover td{background:#f9f9f9}
 .abtn-bolsa:hover{opacity:.8}
 .abtn-bolsa.on{filter:none;opacity:1;background:#EEEAFE}
 .asig-hist-chip.bolsa{background:#EEEAFE;color:#4A33B8;border:1px solid #8B7BE8}
+.asig-hist-chip.msg{background:#E7F7EE;color:#146C3B;border:1px solid #1F8A4C;cursor:pointer;text-decoration:none;opacity:1}
+.asig-hist-chip.msg.hoy{background:#1F8A4C;color:#fff}
+.asig-hist-chip.msg.tarde{background:#FDECEC;color:#9B1C1C;border-color:#C53030}
+.asig-hist-chip.msg.env{background:#E8F0FD;color:#2A55A8;border-color:#B5CBF2}
 .parte-tag.bolsa{background:#EEEAFE;color:#4A33B8}
 .abtn-asig:hover{color:#fff;background:#BA7517}
 .eq-wrap{padding:14px 16px}
@@ -2032,7 +2036,7 @@ function render(){
     filas.push('<tr id="fila_'+l.id+'"'+(sel?' style="background:#FAEFF1"':'')+'>'+'<td class="td-chk"><input type="checkbox" data-id="'+l.id+'" '+(sel?'checked':'')+' onchange="toggleSel(\''+l.id+'\',this.checked)"></td>'
       +'<td data-label="Nombre" title="'+escH(l.nombre)+'">'+estrellaFav(l)+'<span class="lead-name-link" onclick="irAAgendaDelLead(\''+l.id+'\')" title="Ver dónde está agendado">'+(escH(l.nombre)||'—')+'</span>'+chipDuo(l)+(l.respuestaEncuesta?' <span class="resp-badge" title="Respondió '+( l.respuestaFecha||'')+': '+_respLabel(l.respuestaEncuesta)+'">'+_respChip(l.respuestaEncuesta)+'</span>':'')+'</td>'
       +'<td data-label="Teléfono">'+telLink(l.tel)+'</td>'
-      +'<td data-label="Entrenador">'+(typeof chipHistorialAsignaciones==='function'?chipHistorialAsignaciones(l.id,l.enBolsa):'—')+'</td>'
+      +'<td data-label="Entrenador">'+_conChipMensaje(l,(typeof chipHistorialAsignaciones==='function'?chipHistorialAsignaciones(l.id,l.enBolsa):'—'))+'</td>'
       +'<td data-label="Proc.">'+proc+'</td>'
       +'<td data-label="Interés" title="'+escH(l.interes)+'">'+(escH(l.interes)||'—')+'</td>'
       +'<td data-label="Estado"><select class="estado-inline" id="sel_'+l.id+'" style="background:'+curBg+';color:'+curCol+';font-weight:600;border-color:'+curCol+'" onchange="cambiarEstado(\''+l.id+'\',this.value)"><option value="">—</option>'+stOpts+'</select></td>'
@@ -2964,6 +2968,29 @@ function chipHistorialAsignaciones(leadId, enBolsa){
   });
   out += '</div>';
   return out;
+}
+// Mensaje programado (en la columna Entrenador de la tabla, junto a quién lo llama)
+function chipMensaje(l){
+  if(!l||l.proxTipo!=='mensaje'||!l.proxFecha) return '';
+  var f=String(l.proxFecha).slice(0,10), hoy=hoyISO(), cls, txt, tit;
+  if(msgEnviado(l)){ cls='env'; txt='📤 Enviado'; tit='Mensaje: le escribiste el '+fmtDate(l.mensajeEnviadoEn)+' · esperando respuesta'; }
+  else if(f===hoy){ cls='hoy'; txt='💬 Hoy'; tit='Mensaje: tienes que escribirle hoy'; }
+  else if(f<hoy){ cls='tarde'; txt='💬 '+fmtDate(f)+' ⚠'; tit='Mensaje: tenías que escribirle el '+fmtDate(f)+' y no consta enviado'; }
+  else { cls=''; txt='💬 '+fmtDate(f); tit='Mensaje: le escribes el '+fmtDate(f); }
+  if(l.proxNota) tit+=' · '+l.proxNota;
+  return '<span class="asig-hist-chip msg '+cls+'" title="'+_escHtml(tit)+'" onclick="event.stopPropagation();irAMensajeDelLead(\''+l.id+'\')">'+txt+'</span>';
+}
+function _conChipMensaje(l,html){
+  var c=chipMensaje(l); if(!c) return html;
+  if(html.indexOf('asig-hist-wrap')<0) return '<div class="asig-hist-wrap">'+c+'</div>';
+  return html.replace('<div class="asig-hist-wrap">','<div class="asig-hist-wrap">'+c);
+}
+function irAMensajeDelLead(id){
+  var l=leads.find(function(x){return x.id===id;}); if(!l) return;
+  var f=String(l.proxFecha||'').slice(0,10), hoy=hoyISO();
+  BLOQUE_ABIERTO.mensajes = f===hoy?'hoy':(f<hoy?'pasado':'futuro');
+  switchTab('mensajes');
+  setTimeout(function(){ flashCard('agcard-'+id); }, 200);
 }
 // Refrescar historial cada 60s junto con el badge
 setInterval(function(){ if(_teamUrl()) cargarHistorialAsignaciones(); }, 60000);
