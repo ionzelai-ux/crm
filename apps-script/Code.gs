@@ -1,4 +1,4 @@
-/*** CODEK CRM - Conector de sincronizacion en la nube (v32) ***/
+/*** CODEK CRM - Conector de sincronizacion en la nube (v34) ***/
 /*** v6 anade soporte de EQUIPO: entrenadores, asignaciones, partes. ***/
 /*** v7: los leads que el CRM envía con _borrado:true se eliminan de verdad. ***/
 /*** v8: BOLSA de leads. Jon marca leads con enBolsa; los entrenadores los cogen
@@ -85,6 +85,8 @@
     se le crea una asignación nueva (origen 'seguimiento') para ese día y hora, en vez de quedar
     solo en la agenda de Jon sin nadie. Al aprobar una corrección se rehace (o se quita) ese
     seguimiento (seguimientoEntrenador_). Los mensajes y lo que vuelve a la bolsa no cambian. ***/
+/*** v34: el aviso de "los leads de Meta no están entrando" solo llega si lleva más de 60 min
+    fallando (META_MIN_AVISO); los cortes cortos de Meta (503) se arreglan solos. ***/
 /*** Pega este codigo COMPLETO en Apps Script (sustituye lo anterior). ***/
 
 var TOKEN = 'codek-9fK2mP7qX4';   // PÚBLICO: está en las webs. No da acceso a los leads.
@@ -2105,13 +2107,18 @@ function importarLeadsMeta(){
   return res;
 }
 
-// Un correo al día como mucho mientras siga fallando.
+// Un correo al día como mucho mientras siga fallando. Los cortes cortos de Meta (503, 500...)
+// se arreglan solos y los leads se recogen en la siguiente vuelta buena: solo se avisa si lleva
+// más de META_MIN_AVISO minutos sin importar (o al momento si Meta ha anulado el token).
+var META_MIN_AVISO = 60;
 function avisarFalloMeta_(msg){
   var props = PropertiesService.getScriptProperties();
+  var caducado = /código 190|OAuth|session|token/i.test(msg);
+  var ultOk = new Date(props.getProperty('META_ULTIMA_OK') || 0).getTime();
+  if(!caducado && ultOk && Date.now() - ultOk < META_MIN_AVISO * 60000) return;
   var hoy = hoyMadrid();
   if(props.getProperty('META_AVISO_FECHA') === hoy) return;
   props.setProperty('META_AVISO_FECHA', hoy);
-  var caducado = /código 190|OAuth|session|token/i.test(msg);
   try{
     MailApp.sendEmail({to: PROMO_AVISO, name: 'CODEK CRM',
       subject: '⚠ Los leads de Meta no están entrando en el CRM',
@@ -2120,7 +2127,8 @@ function avisarFalloMeta_(msg){
               ? 'Meta ha anulado la conexión (pasa, por ejemplo, al cambiar la contraseña de Facebook). ' +
                 'Hay que sacar un token nuevo, ponerlo en la propiedad META_USER_TOKEN del Apps Script ' +
                 'y ejecutar configurarLeadsMeta().\n'
-              : 'Se reintenta cada ' + META_CADA_MIN + ' minutos; si mañana sigue fallando, vuelve a llegar este aviso.\n') +
+              : 'Lleva más de ' + META_MIN_AVISO + ' minutos fallando. Se reintenta cada ' + META_CADA_MIN +
+                ' minutos y, cuando vuelva, recoge solo los leads atrasados; si mañana sigue fallando, vuelve a llegar este aviso.\n') +
             '\nMientras tanto, importa los leads a mano desde el Centro de clientes potenciales.\n' +
             'Última importación correcta: ' + (props.getProperty('META_ULTIMA_OK') || 'ninguna')});
   }catch(e){ console.log('Aviso de Meta no enviado: ' + e); }
