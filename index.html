@@ -226,6 +226,10 @@ tr:hover td{background:#f9f9f9}
 .msg-tpl-name{font-size:13px;font-weight:700;color:#27500A}
 .msg-tpl-tag{font-size:10px;color:#5B7A2E}
 /* ---- Movil ---- */
+/* Separador de días en la tabla de leads */
+tbody tr.fila-dia td{background:#F5E9EB!important;color:#5C1622;font-size:11.5px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;padding:7px 12px;border-top:2px solid #7E1F2D;border-bottom:1px solid #E3C9CE}
+tbody tr.fila-dia.hoy td{background:#7E1F2D!important;color:#fff;border-bottom-color:#7E1F2D}
+tbody tr.fila-dia td small{margin-left:10px;font-size:11px;font-weight:600;letter-spacing:0;text-transform:none;opacity:.75}
 @media(max-width:640px){
   body{font-size:14px}
   .top-bar{padding:.6rem .8rem;gap:6px}
@@ -251,6 +255,8 @@ tr:hover td{background:#f9f9f9}
   tbody td.td-chk{display:none}
   tbody td.td-acc{justify-content:flex-end;border-top:1px solid #f0f0f0;padding-top:9px;margin-top:3px;gap:10px}
   tbody td.td-acc:before{margin-right:auto}
+  tbody tr.fila-dia{border:none;background:transparent;padding:0;margin:14px 0 6px}
+  tbody tr.fila-dia td:before{content:none}
   .estado-inline{width:auto;min-width:155px;font-size:12px;padding:6px}
   .abtn{font-size:20px;padding:5px 9px}
   .wa-ico{width:33px;height:33px}
@@ -2024,7 +2030,29 @@ function render(){
   const stBg={ANT:'#2C2C2A',E0:'#EEEDFE',E1:'#E3ECFB',E2:'#D9F2F6','E2.1':'#FFEDD5',E3:'#F1EFE8',E4:'#FAEEDA',E5:'#FAEEDA','E5.1':'#FBEAF0',E6:'#E1F5EE',E7:'#EEEDFE',E8:'#EAF3DE',E9:'#FCEBEB'};
   const stANTtxt='#D3D1C7';
   const _stEntries=Object.entries(STAGES);
+  // Separador por días (solo ordenando por fecha de gestión, que es el orden normal)
+  const _porDia=sortCol==='fechaGestion';
+  const _diaDe=l=>String(l.fechaGestion||'').slice(0,10);
+  const _cuentaDia={};
+  if(_porDia) filtered.forEach(l=>{const d=_diaDe(l);_cuentaDia[d]=(_cuentaDia[d]||0)+1;});
+  const _hoyT=hoyISO();
+  let _diaPrev=null;
   visibles.forEach(l=>{
+    if(_porDia){
+      const d=_diaDe(l);
+      if(d!==_diaPrev){
+        _diaPrev=d;
+        let lbl;
+        if(!d) lbl='Sin fecha';
+        else{
+          const f=new Date(d+'T12:00:00');
+          const nom=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'][f.getDay()]+' '+f.getDate()+'/'+(f.getMonth()+1);
+          lbl=d===_hoyT?'HOY · '+nom:(d===sumarDias(_hoyT,-1)?'AYER · '+nom:(d===sumarDias(_hoyT,-2)?'ANTEAYER · '+nom:nom.charAt(0).toUpperCase()+nom.slice(1)));
+        }
+        const n=_cuentaDia[d]||0;
+        filas.push('<tr class="fila-dia'+(d===_hoyT?' hoy':'')+'"><td colspan="12"><span>'+lbl+'</span><small>'+n+' lead'+(n!==1?'s':'')+'</small></td></tr>');
+      }
+    }
     const st=STAGES[l.estado];
     const badge=st?'<span class="badge '+st.cls+'">'+st.label+'</span>':'<span class="badge en">— sin estado</span>';
     const proc=l.procedencia==='Ads'?'<span class="proc-ads">Ads</span>':(l.procedencia==='Web'?'<span class="proc-web">Web</span>':(l.procedencia==='Flyer'?'<span class="proc-flyer">Flyer</span>':(l.procedencia==='QR'?'<span class="proc-qr">QR</span>':(l.procedencia||'—'))));
