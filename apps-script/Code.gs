@@ -1,4 +1,4 @@
-/*** CODEK CRM - Conector de sincronizacion en la nube (v35) ***/
+/*** CODEK CRM - Conector de sincronizacion en la nube (v36) ***/
 /*** v6 anade soporte de EQUIPO: entrenadores, asignaciones, partes. ***/
 /*** v7: los leads que el CRM envía con _borrado:true se eliminan de verdad. ***/
 /*** v8: BOLSA de leads. Jon marca leads con enBolsa; los entrenadores los cogen
@@ -89,6 +89,8 @@
     fallando (META_MIN_AVISO); los cortes cortos de Meta (503) se arreglan solos. ***/
 /*** v35: llega un correo a PROMO_AVISO cuando alguien de la landing del anuncio pide que le
     llamemos o reserva día y hora (avisarLanding_). ***/
+/*** v36: mis_leads devuelve lead_creado (hora exacta de entrada del lead) para que la app de
+    los entrenadores ordene lo más nuevo arriba también dentro del mismo día. ***/
 /*** Pega este codigo COMPLETO en Apps Script (sustituye lo anterior). ***/
 
 var TOKEN = 'codek-9fK2mP7qX4';   // PÚBLICO: está en las webs. No da acceso a los leads.
@@ -634,6 +636,7 @@ function misLeads_(id_entrenador){
       estado: L.estado || '',
       nota_lead: L.nota || '',
       fecha_gestion: L.fechaGestion || '',
+      lead_creado: L.creadoEn || '',   // v36: hora exacta de entrada, para ordenar (lo más nuevo arriba)
       ultimo_contacto: L.ultimoContacto || '',
       llamadas_hechas: L.llamadasHechas || 0,
       prox_fecha: L.proxFecha || '',
