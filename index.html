@@ -437,6 +437,12 @@ tbody tr.fila-dia td small{margin-left:10px;font-size:11px;font-weight:600;lette
 .parte-sel{float:right;font-size:12px;color:#555;cursor:pointer;display:flex;align-items:center;gap:5px}
 .parte-sel input{width:17px;height:17px;accent-color:#1B7A3D;cursor:pointer}
 .eq-bulk{display:flex;align-items:center;gap:14px;flex-wrap:wrap;background:#fff;border:1px solid #e8e8e8;border-radius:10px;padding:9px 14px;margin-bottom:11px;font-size:13px;position:sticky;top:0;z-index:5}
+.eq-filtro{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:11px}
+.eq-filtro button{background:#fff;border:1.5px solid #ddd;border-radius:18px;padding:6px 13px;font-size:13px;font-weight:600;color:#444;cursor:pointer;font-family:inherit}
+.eq-filtro button:hover{border-color:#BA7517}
+.eq-filtro button.sel{background:#BA7517;border-color:#BA7517;color:#fff}
+.eq-filtro button.cero:not(.sel){color:#aaa;border-color:#eee}
+.eq-filtro button span{margin-left:5px;font-size:12px;opacity:.75}
 .eq-bulk label{display:flex;align-items:center;gap:6px;cursor:pointer;font-weight:600}
 .eq-bulk input{width:17px;height:17px;accent-color:#1B7A3D}
 .eq-bulk .cbtn{margin-left:auto}
@@ -770,6 +776,7 @@ tbody tr.fila-dia td small{margin-left:10px;font-size:11px;font-weight:600;lette
     </div>
     <button class="btn-ghost" onclick="renderEquipo()" style="font-size:12px">↻ Actualizar</button>
   </div>
+  <div class="eq-filtro" id="eqFiltro"></div>
   <div class="eq-bulk" id="eqBulk" style="display:none">
     <label><input type="checkbox" id="eqSelTodos" onchange="eqSelTodos(this.checked)"> Seleccionar todos</label>
     <span id="eqSelCount" style="color:#666">0 seleccionados</span>
@@ -3185,18 +3192,55 @@ function renderEquipo(){
   cont.innerHTML='<div class="eq-empty" style="border:none;background:none"><span style="display:inline-block;width:14px;height:14px;border:2px solid #eee;border-top-color:#BA7517;border-radius:50%;animation:sp 0.7s linear infinite;vertical-align:middle;margin-right:8px"></span>Cargando partes…</div>';
   _team_jsonp({action:'partes_pendientes'}, function(r){
     TEAM_PARTES = (r&&r.ok&&r.partes)?r.partes:[];
-    if(!TEAM_PARTES.length){
-      cont.innerHTML='<div class="eq-empty"><b>No hay partes pendientes 🎉</b>Cuando Jesús o Diego envíen un parte de llamada, aparecerá aquí para que lo apruebes.</div>';
-      actualizarEquipoBadge();
-      return;
-    }
-    // La selección solo conserva partes que siguen pendientes
-    var vivos = {}; TEAM_PARTES.forEach(function(P){ vivos[P.id_parte]=1; });
-    EQ_SEL.forEach(function(id){ if(!vivos[id]) EQ_SEL.delete(id); });
-    cont.innerHTML='';
-    TEAM_PARTES.forEach(function(P){ cont.appendChild(_renderParte(P)); });
-    _eqBarra();
+    _eqPintar();
     actualizarEquipoBadge();
+  });
+  // Para que en el filtro salgan todos los entrenadores, también los que no tienen partes
+  cargarEntrenadores(function(){ _eqFiltros(); });
+}
+
+// ---- Filtro por entrenador ----
+var EQ_FILTRO = ''; // nombre del entrenador; '' = todos
+function _eqVisibles(){ return TEAM_PARTES.filter(function(P){ return !EQ_FILTRO || P.entrenador_nombre===EQ_FILTRO; }); }
+// Ids de las tarjetas que se están viendo: "Seleccionar todos" nunca toca un parte que no está en pantalla
+function _eqEnPantalla(){ return Array.prototype.map.call(document.querySelectorAll('#eqPartesList .parte-card'), function(c){ return c.getAttribute('data-parte'); }); }
+function eqFiltrar(nombre){
+  EQ_FILTRO = nombre;
+  _eqPintar();
+}
+function _eqPintar(){
+  var cont = document.getElementById('eqPartesList');
+  cont.innerHTML='';
+  _eqVisibles().forEach(function(P){ cont.appendChild(_renderParte(P)); });
+  // La selección solo conserva partes que se ven: al cambiar de entrenador no queda nada marcado escondido
+  var vivos = {}; _eqEnPantalla().forEach(function(id){ vivos[id]=1; });
+  EQ_SEL.forEach(function(id){ if(!vivos[id]) EQ_SEL.delete(id); });
+  _eqVacio();
+  _eqFiltros();
+  _eqBarra();
+}
+function _eqVacio(){
+  if(_eqEnPantalla().length) return;
+  document.getElementById('eqPartesList').innerHTML = (EQ_FILTRO && TEAM_PARTES.length)
+    ? '<div class="eq-empty"><b>'+_escHtml(EQ_FILTRO)+' no tiene partes pendientes</b>Pulsa «Todos» para ver los de los demás.</div>'
+    : '<div class="eq-empty"><b>No hay partes pendientes 🎉</b>Cuando el equipo envíe un parte de llamada, aparecerá aquí para que lo apruebes.</div>';
+}
+function _eqFiltros(){
+  var box = document.getElementById('eqFiltro'); if(!box) return;
+  var n = {}, nombres = [];
+  (TEAM_ENTRENADORES||[]).forEach(function(e){ if(nombres.indexOf(e.nombre)<0) nombres.push(e.nombre); });
+  TEAM_PARTES.forEach(function(P){ n[P.entrenador_nombre]=(n[P.entrenador_nombre]||0)+1; if(nombres.indexOf(P.entrenador_nombre)<0) nombres.push(P.entrenador_nombre); });
+  if(EQ_FILTRO && nombres.indexOf(EQ_FILTRO)<0) nombres.push(EQ_FILTRO);
+  // Primero los que más partes tienen por revisar
+  nombres.sort(function(a,b){ return (n[b]||0)-(n[a]||0) || a.localeCompare(b); });
+  box.innerHTML='';
+  [''].concat(nombres).forEach(function(nom){
+    var b = document.createElement('button'), c = nom ? (n[nom]||0) : TEAM_PARTES.length;
+    b.type='button';
+    b.className=(nom===EQ_FILTRO?'sel':'')+(c?'':' cero');
+    b.innerHTML=(nom?_escHtml(nom):'Todos')+'<span>'+c+'</span>';
+    b.onclick=function(){ eqFiltrar(nom); };
+    box.appendChild(b);
   });
 }
 
@@ -3208,15 +3252,16 @@ function eqSel(id, on){
   _eqBarra();
 }
 function eqSelTodos(on){
-  TEAM_PARTES.forEach(function(P){ eqSel(P.id_parte, on); });
+  _eqEnPantalla().forEach(function(id){ eqSel(id, on); });
   Array.prototype.forEach.call(document.querySelectorAll('.parte-chk'), function(ch){ ch.checked = on; });
 }
 function _eqBarra(){
   var bar = document.getElementById('eqBulk'); if(!bar) return;
-  bar.style.display = TEAM_PARTES.length ? 'flex' : 'none';
+  var ver = _eqEnPantalla().length;
+  bar.style.display = ver ? 'flex' : 'none';
   var n = EQ_SEL.size;
   document.getElementById('eqSelCount').textContent = n+' seleccionado'+(n!==1?'s':'');
-  document.getElementById('eqSelTodos').checked = n>0 && n===TEAM_PARTES.length;
+  document.getElementById('eqSelTodos').checked = n>0 && n===ver;
   var b = document.getElementById('eqBtnAprobarSel');
   if(!EQ_APROBANDO_LOTE){ b.disabled = !n; b.textContent = '✓ Aprobar seleccionados'+(n?' ('+n+')':''); }
 }
@@ -3227,9 +3272,8 @@ function _quitarParteLocal(id){
   var c = document.querySelector('.parte-card[data-parte="'+id+'"]'); if(c && c.parentNode) c.parentNode.removeChild(c);
   var badge = document.getElementById('equipoBadge');
   if(badge){ badge.style.display = TEAM_PARTES.length?'inline':'none'; badge.textContent = TEAM_PARTES.length; }
-  if(!TEAM_PARTES.length){
-    document.getElementById('eqPartesList').innerHTML='<div class="eq-empty"><b>No hay partes pendientes 🎉</b>Cuando el equipo envíe un parte de llamada, aparecerá aquí para que lo apruebes.</div>';
-  }
+  _eqVacio();
+  _eqFiltros();
   _eqBarra();
 }
 function _refrescarTrasAprobar(){
