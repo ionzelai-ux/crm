@@ -324,6 +324,22 @@ tbody tr.fila-dia td small{margin-left:10px;font-size:11px;font-weight:600;lette
 .bq-titulo.hoy{color:#B23A3A}.bq-titulo.pasado{color:#B45309}.bq-titulo.futuro{color:#3C6FD1}.bq-titulo.reag{color:#72243E}
 .bq-pista{text-align:center;color:#999;font-size:13px;padding:18px 0}
 .bq-vacio{text-align:center;color:#888;font-size:13px;padding:22px 10px}
+/* Pendientes de WhatsApp */
+#pendList .bq-fichas{grid-template-columns:repeat(4,1fr)}
+.bq-ficha.toca .t{color:#A32D2D}.bq-ficha.prueba .t{color:#B45309}.bq-ficha.callado .t{color:#3C6FD1}.bq-ficha.nunca .t{color:#666}
+.bq-ficha.toca.on{border-color:#A32D2D;background:#FCEBEB}.bq-ficha.prueba.on{border-color:#B45309;background:#FFF4E0}.bq-ficha.callado.on{border-color:#3C6FD1;background:#EAF0FC}.bq-ficha.nunca.on{border-color:#777;background:#f2f2f2}
+.pn-top{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
+.pn-top b{font-size:15px}.pn-top .f{margin-left:auto;font-size:12px;color:#666}
+.pn-tag{font-size:11px;font-weight:700;padding:2px 7px;border-radius:10px;background:#f0f0f0;color:#555}
+.pn-tag.nuevo{background:#EAF3DE;color:#27500A}.pn-tag.entr{background:#EEEDFE;color:#3C3489}
+.pn-res{font-size:13.5px;line-height:1.45;margin:6px 0}
+.pn-msg{width:100%;font:inherit;font-size:13px;line-height:1.45;background:#F4FBF6;border:1px dashed #9FD9BC;border-radius:8px;padding:8px 10px;color:#1f3d2c;resize:vertical;min-height:62px;margin-bottom:8px}
+.pn-bot{display:flex;flex-wrap:wrap;gap:6px}.pn-bot .cbtn{min-height:34px}
+.pn-posp{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px;padding-top:8px;border-top:1px solid #eee;font-size:12px}
+.pn-posp input{font:inherit;font-size:12px;padding:5px;border:1px solid #ccc;border-radius:6px}
+.pn-caja{background:#fff;border:1.5px solid #CFA6AC;border-radius:10px;padding:12px 14px;margin-bottom:12px;font-size:13px;line-height:1.5}
+.pn-caja.ok{border-color:#A8DDB9;background:#F4FBF6;display:flex;justify-content:space-between;align-items:center;gap:10px}
+@media (max-width:640px){#pendList .bq-fichas{grid-template-columns:repeat(2,1fr)}}
 @media (max-width:600px){.bq-fichas{gap:6px}.bq-ficha .n{font-size:24px}.bq-ficha .s{font-size:10px}}
 .msg-dia{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin:18px 0 10px;padding:6px 10px;border-left:4px solid #ccc;background:#f7f7f7;border-radius:0 8px 8px 0}
 .msg-dia-sem{font-size:11px;font-weight:800;letter-spacing:1.2px;text-transform:uppercase;color:#888}
@@ -534,6 +550,7 @@ tbody tr.fila-dia td small{margin-left:10px;font-size:11px;font-weight:600;lette
       <option value="Web">Web</option>
       <option value="Flyer">Flyer</option>
       <option value="QR">QR</option>
+      <option value="WhatsApp">WhatsApp</option>
     </select>
     <select class="sel-duo" onchange="setFiltroDuo(this.value)" title="Filtrar dúos (vienen dos personas)"><option value="">👥 Dúos y no dúos</option><option value="si">👥 Solo dúos</option><option value="no">Sin dúo</option></select><select class="sel-fav" onchange="setFiltroFav(this.value)" title="Filtrar favoritos (los mismos que en la app de llamadas)"><option value="">⭐ Todos</option><option value="si">⭐ Solo favoritos</option></select>
     <span style="font-size:11px;color:#666;white-space:nowrap">Desde</span><input type="date" id="fDesde" onchange="render()" style="font-size:12px;padding:4px 6px;border-radius:6px;border:1px solid #ccc;background:#fff;color:#1a1a1a"><span style="font-size:11px;color:#666;white-space:nowrap">Hasta</span><input type="date" id="fHasta" onchange="render()" style="font-size:12px;padding:4px 6px;border-radius:6px;border:1px solid #ccc;background:#fff;color:#1a1a1a">
@@ -547,6 +564,7 @@ tbody tr.fila-dia td small{margin-left:10px;font-size:11px;font-weight:600;lette
 
 <div class="nav-tabs">
   <button class="nav-tab active" data-tab="crm" onclick="switchTab('crm')">Leads</button>
+  <button class="nav-tab" data-tab="pendientes" onclick="switchTab('pendientes')">Pendientes ⏳ <span id="pendBadge" style="display:none;background:#A32D2D;color:#fff;font-size:10px;padding:1px 6px;border-radius:10px;margin-left:4px">0</span></button>
   <button class="nav-tab" data-tab="mensajes" onclick="switchTab('mensajes')">Mensajes 💬 <span id="msgBadge" style="display:none;background:#1F8A4C;color:#fff;font-size:10px;padding:1px 6px;border-radius:10px;margin-left:4px">0</span></button>
   <button class="nav-tab" data-tab="agenda" onclick="switchTab('agenda')">Visitas 📅 <span id="agendaBadge" style="display:none;background:#7E1F2D;color:#fff;font-size:10px;padding:1px 6px;border-radius:10px;margin-left:4px">0</span></button>
   <button class="nav-tab" data-tab="rapido" onclick="switchTab('rapido')">Modo rápido</button>
@@ -645,6 +663,20 @@ tbody tr.fila-dia td small{margin-left:10px;font-size:11px;font-weight:600;lette
     <div id="plntEditor"></div>
     <button class="btn" style="margin-top:10px" onclick="nuevaPlantilla()">+ Nueva plantilla</button>
   </div>
+</div>
+</div>
+
+<div id="view-pendientes" class="view">
+<div class="call-wrap">
+  <div style="margin-bottom:.4rem;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+    <h3 style="font-size:15px;font-weight:600">⏳ Pendientes de WhatsApp</h3>
+    <button class="btn" style="font-size:12px;padding:5px 11px" onclick="document.getElementById('pnFile').click()" title="Carga el archivo del último repaso de WhatsApp">📥 Cargar repaso</button>
+    <input type="file" id="pnFile" accept=".json,application/json" style="display:none" onchange="pnArchivo(this)">
+  </div>
+  <p style="font-size:12px;color:#666;margin-bottom:1rem">Conversaciones a medias. Cada una sigue aquí hasta que conteste, reserve o la quites. <span id="pnUltimo"></span></p>
+  <div id="pnPrevia"></div>
+  <div id="pnAviso"></div>
+  <div id="pendList"></div>
 </div>
 </div>
 
@@ -898,7 +930,7 @@ tbody tr.fila-dia td small{margin-left:10px;font-size:11px;font-weight:600;lette
   <div class="field"><label>Mail</label><input id="fMail" type="email" placeholder="correo@ejemplo.com"></div>
   <div class="frow">
     <div class="field"><label>Procedencia</label>
-      <select id="fProced"><option value="Ads">Ads</option><option value="Web">Web</option><option value="Flyer">Flyer</option><option value="QR">QR</option><option value="Otro">Otro</option></select>
+      <select id="fProced"><option value="Ads">Ads</option><option value="Web">Web</option><option value="Flyer">Flyer</option><option value="QR">QR</option><option value="WhatsApp">WhatsApp</option><option value="Otro">Otro</option></select>
     </div>
     <div class="field"><label>Interés</label>
       <select id="fInteres"><option>Clases dirigidas</option><option>Entrenamiento personal</option><option>Espacio exclusivo</option><option>Bono</option><option>Sin definir</option></select>
@@ -1882,6 +1914,8 @@ function buscarGlobal(){
   if(vl&&vl.classList.contains('active'))renderLlamadas();
   var va=document.getElementById('view-agenda');
   if(va&&va.classList.contains('active'))renderAgenda();
+  var vp=document.getElementById('view-pendientes');
+  if(vp&&vp.classList.contains('active'))renderPendientes();
 }
 function toggleSearchX(){
   var i=document.getElementById('search'),x=document.getElementById('searchX');
@@ -2296,6 +2330,7 @@ function switchTab(tab){
   if(tab==='plantillas')renderPlantillas();
   if(tab==='llamadas')renderLlamadas();
   if(tab==='mensajes')renderMensajes();
+  if(tab==='pendientes')renderPendientes();
   if(tab==='rapido')renderRapido();
   if(tab==='agenda')renderAgenda();
   if(tab==='equipo')renderEquipo();
@@ -2450,11 +2485,12 @@ function actualizarBadge(){
   const b=document.getElementById('callBadge');if(b){b.style.display=n>0?'inline':'none';b.textContent=n;}
   const m=leads.filter(mensajeParaHoy).length+recordatoriosVisita().filter(function(r){return !r.env&&r.fecha===hoy;}).length;
   const bm=document.getElementById('msgBadge');if(bm){bm.style.display=m>0?'inline':'none';bm.textContent=m;bm.title=m+' mensaje'+(m!==1?'s':'')+' para mandar hoy';}
+  pnBadge();
 }
 // ==================== FICHAS HOY / PASADAS / PRÓXIMAS ====================
 // Mensajes y Visitas: arriba tres fichas con su número; al pulsar una se despliega debajo.
 // Al abrir el CRM no hay ninguna abierta (como en la app de llamadas). Con el buscador se ve todo.
-var BLOQUE_ABIERTO={mensajes:'',agenda:''};
+var BLOQUE_ABIERTO={mensajes:'',agenda:'',pendientes:'toca'};
 // En qué ficha de Visitas cae un lead (para abrirla al saltar a su tarjeta)
 function _bloqueVisita(l){
   if(l.estado==='E5.1')return 'reag';
@@ -2463,7 +2499,7 @@ function _bloqueVisita(l){
 }
 function abrirBloque(tab,k){
   BLOQUE_ABIERTO[tab]=(BLOQUE_ABIERTO[tab]===k)?'':k;
-  if(tab==='mensajes')renderMensajes(); else renderAgenda();
+  if(tab==='mensajes')renderMensajes(); else if(tab==='pendientes')renderPendientes(); else renderAgenda();
 }
 // secs: [{k, titulo, sub, n, pinta(destino), vacio, barra}]  (barra = botón ancho debajo de las fichas)
 function pintarBloques(cont,tab,secs,verTodo){
@@ -2655,6 +2691,244 @@ function renderMensajes(){
     {k:'pasado',titulo:'PASADOS',n:nPas,sub:pPas?pPas+' sin mandar':'de días anteriores',pinta:pintaDias(dPas),vacio:'No hay mensajes de días anteriores.'},
     {k:'futuro',titulo:'PRÓXIMOS',n:cuenta(dFut),sub:'para otros días',pinta:pintaDias(dFut),vacio:'No hay mensajes para otros días.'}
   ],!!q);
+}
+
+// ==================== PENDIENTES DE WHATSAPP ====================
+// Conversaciones a medias. Van en la propia ficha del lead (l.pend), así que se sincronizan
+// como el resto. Los datos llegan con "Cargar repaso": un archivo JSON con lo que se ha leído
+// en WhatsApp (nunca va en este código, que es público).
+// l.pend = {g:grupo, quien:'el'|'yo' (última palabra), ult:fecha último mensaje, r:resumen,
+//           msg:mensaje propuesto, paso:seguimientos ya mandados, prox:cuándo toca, tras:grupo siguiente, rep:día del repaso}
+// l.pendFin = día en que se resolvió: un repaso con mensajes de ese día o antes no lo vuelve a sacar.
+var PN_GRUPOS={
+  toca:{t:'TE TOCA A TI',s:'esperan tu respuesta',v:'Nadie está esperando una respuesta tuya. 👌'},
+  prueba:{t:'QUERÍAN PROBAR',s:'dijeron que sí y se cortó',v:'Hoy no toca insistir a nadie de este grupo.'},
+  callado:{t:'SE CALLARON',s:'hablasteis y pararon',v:'Hoy no toca insistir a nadie de este grupo.'},
+  nunca:{t:'NUNCA CONTESTARON',s:'un último mensaje',v:'Hoy no toca escribir a nadie de este grupo.'}
+};
+// Días de espera antes de cada seguimiento (prueba: al día siguiente, a los 3 y a los 7)
+var PN_ESPERA={prueba:[1,2,4],callado:[2,5],nunca:[7],luego:[0]};
+var PN_CIERRE=4;              // días tras el último seguimiento antes de proponer cerrarlo
+var PN_CERRADO=['12-24','12-25','12-30','12-31','01-01','01-06']; // días que no se proponen
+var PN_UNDO=null, PN_POSP='', PN_REPASO=null;
+
+function pnActivo(l){
+  var p=l.pend;
+  if(!p||!p.g||l.estado==='E9')return false;
+  if(p.g==='toca')return true;
+  if(l.estado==='E8')return false;
+  if(l.estado==='E5'&&l.fechaVisita&&l.fechaVisita>=hoyISO())return false; // ya tiene visita puesta
+  return true;
+}
+function pnParaHoy(l){return !l.pend.prox||l.pend.prox<=hoyISO();}
+function pnEspera(p){return PN_ESPERA[p.g]||[0];}
+function pnAgotado(p){return p.g!=='toca'&&p.g!=='luego'&&(p.paso||0)>=pnEspera(p).length;}
+function pnGrupoVista(p){return p.g==='luego'?'callado':p.g;}
+function pnEscribiendo(){var a=document.activeElement;return !!(a&&a.closest&&a.closest('#view-pendientes')&&/TEXTAREA|INPUT/.test(a.tagName));}
+function pnBadge(){
+  var b=document.getElementById('pendBadge');if(!b)return;
+  var n=leads.filter(function(l){return pnActivo(l)&&l.pend.g==='toca'&&pnParaHoy(l);}).length;
+  b.style.display=n?'inline':'none';b.textContent=n;b.title=n+' esperando tu respuesta';
+}
+// Dos opciones cerradas de día y hora, a partir de pasado mañana (de lunes a viernes)
+function pnDias(){
+  var sem=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'],out=[],f=sumarDias(hoyISO(),2);
+  for(var i=0;i<40&&out.length<2;i++,f=sumarDias(f,1)){
+    var d=new Date(f+'T12:00:00');
+    if(d.getDay()===0||d.getDay()===6||PN_CERRADO.indexOf(f.slice(5))>=0)continue;
+    out.push('el '+sem[d.getDay()]+' '+d.getDate()+' a las '+(out.length?'10:00':'19:00'));
+  }
+  return out.join(' o ');
+}
+function pnTexto(l){
+  var p=l.pend,n=String(l.nombre||'').trim().split(/\s+/)[0];
+  n=/^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]{2,}$/.test(n)?' '+n.charAt(0).toUpperCase()+n.slice(1):'';
+  var t=p.msg;
+  if(!t){
+    var k=p.paso||0;
+    if(p.g==='prueba') t=['¡Hola{n}! ¿Te guardo sitio para la clase de prueba? ¿Te viene mejor {dias}?',
+      'Hola{n}, ¿qué tal? Tu clase de prueba gratuita sigue en pie. ¿Te viene bien {dias}?',
+      'Hola{n}, no quiero molestarte más. ¿Te sigue apeteciendo probar una clase o lo dejamos para más adelante? Me dices sin problema.'][Math.min(k,2)];
+    else if(p.g==='callado') t=['Hola{n}, ¿qué tal? ¿Te apetece venir a probar una clase gratis y ver si te encaja? ¿Te viene mejor {dias}?',
+      'Hola{n}, ¿sigues con idea de empezar a entrenar? Si ahora no es buen momento me dices y te escribo más adelante.'][Math.min(k,1)];
+    else if(p.g==='nunca') t='Hola{n}, soy Jon, de CODEK Training. Te escribí hace unos días por si querías probar una clase gratis. ¿Te sigue interesando? Con un sí o un no me vale.';
+    else if(p.g==='luego') t='¡Hola{n}! Quedamos en hablar por estas fechas. ¿Te apuntas a probar una clase? ¿Te viene mejor {dias}?';
+    else t='';
+  }
+  return t.replace(/\{n\}/g,n).replace(/\{dias\}/g,pnDias());
+}
+function pnLead(id){return leads.find(function(x){return String(x.id)===String(id);});}
+function pnRefrescar(){save();render();actualizarBadge();renderPendientes();}
+function pnGuardaUndo(l,txt){PN_UNDO={id:l.id,copia:JSON.stringify(l),txt:txt};}
+function pnDeshacer(){
+  if(!PN_UNDO)return;
+  var i=leads.findIndex(function(x){return String(x.id)===String(PN_UNDO.id);});
+  if(i>=0)leads[i]=JSON.parse(PN_UNDO.copia);
+  PN_UNDO=null;pnRefrescar();
+}
+function pnNota(l,t){l.nota=(l.nota?l.nota+'\n':'')+t;}
+function pnNombre(l){return l.nombre||l.tel||'Lead';}
+
+function pnAbrir(id){
+  var l=pnLead(id);if(!l||!l.pend)return;
+  var ta=document.getElementById('pnm_'+id),u=waUrl(l.tel,ta?ta.value.trim():'');
+  if(!u){alert('Este lead no tiene un teléfono válido para WhatsApp. Edítalo para corregir el número.');return;}
+  window.open(u,'_blank');
+}
+function pnGuardarTexto(id,v){var l=pnLead(id);if(l&&l.pend&&v!==pnTexto(l)){l.pend.msg=v;save();}}
+function pnEscrito(id){
+  var l=pnLead(id);if(!l||!l.pend)return;
+  var p=l.pend,hoy=hoyISO();
+  pnGuardaUndo(l,'');
+  if(p.g==='toca'||p.g==='luego'){p.g=(p.g==='toca'&&p.tras)||'callado';p.paso=0;delete p.tras;}
+  else p.paso=(p.paso||0)+1;
+  var e=pnEspera(p),dias=p.paso<e.length?e[p.paso]:PN_CIERRE;
+  p.quien='yo';p.ult=hoy;p.msg='';p.prox=sumarDias(hoy,dias);
+  l.ultimoContacto=hoy;promoverContacto(l);
+  PN_UNDO.txt=pnNombre(l)+': escrito. Si no contesta, vuelve a salir el '+fmtDate(p.prox)+'.';
+  pnRefrescar();
+}
+function pnContesto(id){
+  var l=pnLead(id);if(!l||!l.pend)return;
+  pnGuardaUndo(l,pnNombre(l)+' pasa a «Te toca a ti».');
+  var p=l.pend;
+  p.tras=p.g==='prueba'?'prueba':'callado';p.g='toca';p.quien='el';p.ult=hoyISO();p.paso=0;p.msg='';p.prox=hoyISO();
+  if(l.estado==='E0'||l.estado==='E1'||l.estado==='E3')l.estado='E2';
+  pnRefrescar();
+}
+function pnReservo(id){
+  var l=pnLead(id);if(!l)return;
+  PN_UNDO=null;
+  cambiarEstado(id,'E5'); // abre "¿Cuándo viene?"; con fecha puesta deja de salir aquí
+}
+function pnPosponer(id,f){
+  var l=pnLead(id);if(!l||!l.pend)return;
+  if(typeof f==='number')f=sumarDias(hoyISO(),f);
+  if(!f||f<=hoyISO()){alert('Elige un día a partir de mañana.');return;}
+  pnGuardaUndo(l,pnNombre(l)+' vuelve a salir el '+fmtDate(f)+'.');
+  l.pend.prox=f;PN_POSP='';pnRefrescar();
+}
+function pnVerPosp(id){PN_POSP=PN_POSP===id?'':id;renderPendientes();}
+function pnQuitar(id,cerrar){
+  var l=pnLead(id);if(!l||!l.pend)return;
+  pnGuardaUndo(l,pnNombre(l)+(cerrar?' pasa a E3 · No contesta.':' ya no está en Pendientes.'));
+  if(cerrar){l.estado='E3';pnNota(l,'⏳ Sin respuesta tras los seguimientos de WhatsApp ('+fmtDate(hoyISO())+')');}
+  l.pendFin=hoyISO();delete l.pend;
+  pnRefrescar();
+}
+
+function pnTarjeta(l){
+  var p=l.pend,id=escH(l.id),e=pnEspera(p),c=document.createElement('div');
+  c.className='call-card';
+  var d=p.ult?Math.round((new Date(hoyISO()+'T12:00:00')-new Date(p.ult+'T12:00:00'))/86400000):null;
+  var hace=d===null?'':d<=0?'hoy':d===1?'ayer':'hace '+d+' días';
+  var asig=(typeof TEAM_ASIGS_BY_LEAD!=='undefined')&&TEAM_ASIGS_BY_LEAD[l.id];
+  var fin=pnAgotado(p),txt=pnTexto(l),espera=!pnParaHoy(l);
+  var paso=p.g==='toca'?'':p.g==='luego'?'Quedó en avisar':fin?'Ya le has insistido '+p.paso+(p.paso===1?' vez':' veces'):'Seguimiento '+((p.paso||0)+1)+' de '+e.length;
+  c.innerHTML='<div class="pn-top"><b>'+escH(l.nombre||'Sin nombre')+'</b>'+telLink(escH(l.tel))
+    +'<span class="pn-tag">'+escH((STAGES[l.estado]||{}).label||l.estado)+'</span>'
+    +(l.procedencia==='WhatsApp'?'<span class="pn-tag nuevo">Entró por WhatsApp</span>':'')
+    +(asig?'<span class="pn-tag entr">👥 '+escH(asig.nombre_entrenador||'Asignado')+'</span>':'')
+    +'<span class="f">'+(p.quien==='el'?'Escribió':'Le escribiste')+' '+hace+'</span></div>'
+    +'<div class="pn-res">'+escH(p.r)+'</div>'
+    +(paso||espera?'<div style="font-size:12px;color:#666;margin-bottom:6px">'+paso+(espera?(paso?' · ':'')+'sale el '+fmtDate(p.prox):'')+'</div>':'')
+    +'<textarea class="pn-msg" id="pnm_'+id+'" aria-label="Mensaje para '+escH(pnNombre(l))+'" placeholder="Escribe aquí la respuesta, o abre el chat directamente" onchange="pnGuardarTexto(\''+id+'\',this.value)">'+escH(txt)+'</textarea>'
+    +'<div class="pn-bot"><button class="cbtn cbtn-sug" onclick="pnAbrir(\''+id+'\')">💬 Abrir WhatsApp</button>'
+    +'<button class="cbtn cbtn-enviar" onclick="pnEscrito(\''+id+'\')">✓ Ya le he escrito</button>'
+    +(p.g==='toca'?'':'<button class="cbtn cbtn-amber" onclick="pnContesto(\''+id+'\')">↩ Me ha contestado</button>')
+    +'<button class="cbtn cbtn-green" onclick="pnReservo(\''+id+'\')">📅 Ha reservado</button>'
+    +'<button class="cbtn" onclick="pnVerPosp(\''+id+'\')">⏰ Más tarde</button>'
+    +(fin?'<button class="cbtn cbtn-red" onclick="pnQuitar(\''+id+'\',true)">Cerrar · E3 No contesta</button>':'')
+    +'<button class="cbtn" onclick="pnQuitar(\''+id+'\')" title="Quitar de Pendientes. No borra el lead.">✕ Quitar</button>'
+    +'<button class="cbtn" onclick="abrirFicha(\''+id+'\')">👤 Ficha</button></div>'
+    +(PN_POSP===l.id?'<div class="pn-posp">Que vuelva a salir:<button class="cbtn" onclick="pnPosponer(\''+id+'\',1)">Mañana</button><button class="cbtn" onclick="pnPosponer(\''+id+'\',3)">En 3 días</button><button class="cbtn" onclick="pnPosponer(\''+id+'\',7)">En 1 semana</button><input type="date" aria-label="Otro día" min="'+sumarDias(hoyISO(),1)+'" onchange="pnPosponer(\''+id+'\',this.value)"></div>':'');
+  return c;
+}
+function renderPendientes(){
+  var cont=document.getElementById('pendList');if(!cont)return;
+  cont.innerHTML='';
+  var av=document.getElementById('pnAviso');
+  av.innerHTML=PN_UNDO?'<div class="pn-caja ok"><span>'+escH(PN_UNDO.txt)+'</span><button class="cbtn" onclick="pnDeshacer()">Deshacer</button></div>':'';
+  var todos=leads.filter(pnActivo),rep=leads.reduce(function(m,l){return l.pend&&l.pend.rep>m?l.pend.rep:m;},'');
+  document.getElementById('pnUltimo').innerHTML=rep?'<b>Último repaso: '+fmtDate(rep)+'.</b>':'';
+  var q=(document.getElementById('search').value||'').toLowerCase().trim();
+  if(q)todos=todos.filter(function(l){return (l.nombre||'').toLowerCase().indexOf(q)>=0||(l.tel||'').indexOf(q)>=0;});
+  if(!todos.length){
+    cont.innerHTML='<div class="empty"><p>'+(q?'Ningún pendiente coincide con el buscador.':'No hay conversaciones pendientes. Pulsa 📥 Cargar repaso para traer las del último repaso de WhatsApp.')+'</p></div>';
+    return;
+  }
+  // Lo más reciente primero: es lo que todavía está caliente
+  function orden(a,b){return String(b.pend.ult||'').localeCompare(String(a.pend.ult||''));}
+  function pinta(arr){return function(dest){arr.forEach(function(l){dest.appendChild(pnTarjeta(l));});};}
+  var secs=Object.keys(PN_GRUPOS).map(function(k){
+    var a=todos.filter(function(l){return pnParaHoy(l)&&pnGrupoVista(l.pend)===k;}).sort(orden),G=PN_GRUPOS[k];
+    return {k:k,titulo:G.t,sub:G.s,n:a.length,pinta:pinta(a),vacio:G.v};
+  });
+  var luego=todos.filter(function(l){return !pnParaHoy(l);}).sort(function(a,b){return a.pend.prox.localeCompare(b.pend.prox);});
+  secs.push({k:'luego',titulo:'⏰ Para otro día',n:luego.length,barra:true,pinta:pinta(luego),vacio:''});
+  pintarBloques(cont,'pendientes',secs,!!q);
+}
+
+// ---- Cargar un repaso ----
+function pnArchivo(inp){
+  var f=inp.files[0];inp.value='';if(!f)return;
+  var r=new FileReader();
+  r.onload=function(){var o;try{o=JSON.parse(r.result);}catch(e){alert('Ese archivo no es un repaso válido.');return;}pnPreparar(o);};
+  r.readAsText(f);
+}
+function pnPreparar(o){
+  var ok=o&&Array.isArray(o.items)&&/^\d{4}-\d\d-\d\d$/.test(o.repaso||'');
+  if(!ok){alert('Ese archivo no es un repaso válido.');return;}
+  PN_REPASO=o;
+  var caja=document.getElementById('pnPrevia');
+  function ver(){
+    var ix=_indiceLeads(),nue=[],ya=0,mal=0;
+    o.items.forEach(function(it){if(!pnItemOk(it))mal++;else if(buscarDuplicado(it.tel,'',ix))ya++;else if(it.g!=='fuera')nue.push(it);});
+    caja.innerHTML='<div class="pn-caja"><b>Repaso del '+fmtDate(o.repaso)+': '+(ya+nue.length)+' conversaciones</b><br>'
+      +ya+' ya están en el CRM. '+nue.length+' no están y se creará su ficha con procedencia WhatsApp.'
+      +(nue.length?'<details style="margin:6px 0"><summary style="cursor:pointer">Ver las fichas nuevas</summary>'+nue.map(function(i){return escH((i.nombre||'Sin nombre')+' · '+i.tel);}).join('<br>')+'</details>':'')
+      +(mal?'<br>'+mal+' sin datos suficientes: se saltan.':'')
+      +'<div class="pn-bot" style="margin-top:8px"><button class="cbtn cbtn-enviar" onclick="pnAplicar()">Añadir a Pendientes</button><button class="cbtn" onclick="pnCancelarRepaso()">Cancelar</button></div></div>';
+  }
+  // Con la nube conectada, primero lo último: si no, podrían crearse fichas repetidas
+  if(_teamUrl()){
+    caja.innerHTML='<div class="pn-caja">Trayendo lo último de la nube…</div>';
+    CRM_SYNC.descargar(function(bien){
+      if(bien)ver();
+      else{caja.innerHTML='<div class="pn-caja">No se ha podido conectar con la nube, así que no se carga nada para no repetir fichas. Prueba otra vez en un momento.</div>';PN_REPASO=null;}
+    });
+  }else ver();
+}
+function pnCancelarRepaso(){PN_REPASO=null;document.getElementById('pnPrevia').innerHTML='';}
+function pnItemOk(it){return !!(it&&_imp_last9(it.tel)&&(PN_GRUPOS[it.g]||it.g==='luego'||it.g==='fuera')&&/^\d{4}-\d\d-\d\d$/.test(it.ult||''));}
+function pnAplicar(){
+  var o=PN_REPASO;if(!o)return;
+  var ix=_indiceLeads(),hoy=hoyISO(),r={nuevos:0,act:0,igual:0};
+  o.items.forEach(function(it){
+    if(!pnItemOk(it))return;
+    var l=buscarDuplicado(it.tel,'',ix),quien=it.quien==='el'?'el':'yo';
+    if(it.g==='fuera'){if(l&&l.pend&&l.pend.ult<=it.ult){delete l.pend;l.pendFin=it.ult;r.act++;}return;}
+    if(!l){
+      var est={toca:'E2',prueba:'E4',callado:'E2',luego:'E2.1',nunca:'E1'}[it.g];
+      l={id:'wa_'+String(it.tel).replace(/\D/g,''),nombre:String(it.nombre||''),tel:limpiarTel(it.tel),mail:'',procedencia:'WhatsApp',interes:'Sin definir',
+        estado:est,nota:'💬 Encontrado en el repaso de WhatsApp del '+fmtDate(o.repaso),fechaGestion:it.ult,fechaVisita:'',ultimoContacto:'',creadoEn:new Date().toISOString(),llamar:false,llamarResultado:''};
+      leads.unshift(l);ix.tel[_imp_last9(l.tel)]=l;r.nuevos++;
+    }else{
+      // Ya resuelto, o sin mensajes nuevos desde la última vez: no se pisa lo que hizo Jon
+      if(l.pendFin&&it.ult<=l.pendFin){r.igual++;return;}
+      if(l.pend&&(l.pend.ult>it.ult||(l.pend.ult===it.ult&&l.pend.quien===quien))){l.pend.rep=o.repaso;r.igual++;return;}
+      if(!l.nombre&&it.nombre)l.nombre=String(it.nombre);
+      r.act++;
+    }
+    var p={g:it.g,quien:quien,ult:it.ult,r:String(it.r||''),msg:String(it.msg||''),paso:+it.paso||0,rep:o.repaso};
+    if(it.tras)p.tras=it.tras==='prueba'?'prueba':'callado';
+    var e=pnEspera(p);
+    p.prox=/^\d{4}-\d\d-\d\d$/.test(it.prox||'')?it.prox:p.g==='toca'?hoy:sumarDias(p.ult,p.paso<e.length?e[p.paso]:PN_CIERRE);
+    l.pend=p;delete l.pendFin;
+  });
+  PN_REPASO=null;PN_UNDO=null;
+  pnRefrescar();
+  document.getElementById('pnPrevia').innerHTML='<div class="pn-caja ok"><span>Repaso cargado: '+r.nuevos+' fichas nuevas, '+r.act+' actualizadas'+(r.igual?', '+r.igual+' sin cambios':'')+'.</span><button class="cbtn" onclick="pnCancelarRepaso()">Vale</button></div>';
 }
 
 // ---- Filtros de la Agenda (multi-seleccion) ----
@@ -4485,6 +4759,7 @@ init();
     if(typeof render==='function')render();
     if(tab==='llamadas'&&typeof renderLlamadas==='function')renderLlamadas();
     if(tab==='mensajes'&&typeof renderMensajes==='function')renderMensajes();
+    if(tab==='pendientes'&&!pnEscribiendo())renderPendientes();
     if(tab==='agenda'&&typeof renderAgenda==='function')renderAgenda();
     if(tab==='rapido'&&typeof renderRapido==='function')renderRapido();
     if(typeof actualizarBadge==='function')actualizarBadge();
